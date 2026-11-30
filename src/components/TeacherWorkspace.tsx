@@ -586,6 +586,8 @@ function GameContentEditor({ game, lesson, onChange, onSave, onCancel }: GameCon
         <label className="block text-[11px] font-black text-slate-600">Заголовок игры<input className={inputClass} value={lesson[stepKey].title} onChange={event => updateConfig({ title: event.target.value })} /></label>
         <label className="block text-[11px] font-black text-slate-600">Инструкция для ученика<textarea className={inputClass} rows={2} value={lesson[stepKey].instruction} onChange={event => updateConfig({ instruction: event.target.value })} /></label>
 
+        {stepKey === 'step18' && <div className="rounded-2xl bg-pink-50 p-4 text-sm font-bold text-slate-700">Буква выбирается в параметрах урока. Сейчас готовы аппликации для А, Б и В. Выбрано: {lesson.targetLetter || 'не выбрано'}.</div>}
+
         {stepKey === 'step1' && <div className="space-y-3 rounded-2xl bg-pink-50/60 p-4"><h3 className="text-xs font-black text-pink-700">Слоги и образцы</h3><p className="text-[10px] font-semibold text-slate-500">Заполните образцы — карточки появятся сами и будут состоять только из этих слогов.</p><label className="block text-[11px] font-bold text-slate-600">Карточки · создаются автоматически<textarea readOnly className={`${inputClass} cursor-default bg-slate-50 text-slate-500`} rows={2} value={lesson.step1.cells.join(', ')} /></label><div className="grid gap-2 sm:grid-cols-2">{lesson.step1.palette.map((item, index) => <label key={item.id} className="text-[10px] font-bold text-slate-500">Образец {index + 1}<input className={inputClass} value={item.syllable} onChange={event => updateStep1PaletteSyllable(index, event.target.value)} /></label>)}</div></div>}
 
         {stepKey === 'step2' && (() => {

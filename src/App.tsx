@@ -1,3 +1,4 @@
+import { Step18LetterColoring } from './components/steps/Step18LetterColoring';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, BookOpen, Check, Edit3, Library, Loader2, LogOut, MousePointer2, Play, Volume2, VolumeX } from 'lucide-react';
 import { LessonData, LessonStatus } from './types';
@@ -736,7 +737,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
 
   const handleOpenStepInEditor = (index: number) => {
     const game = orderedGames[index];
-    if (game?.stepKey === 'step13' || game?.stepKey === 'step14' || game?.stepKey === 'step15' || game?.stepKey === 'step16' || game?.stepKey === 'step17') { setBuilderEditing(true); setScreen('builder'); return; }
+    if (game?.stepKey === 'step13' || game?.stepKey === 'step14' || game?.stepKey === 'step15' || game?.stepKey === 'step16' || game?.stepKey === 'step17' || game?.stepKey === 'step18') { setBuilderEditing(true); setScreen('builder'); return; }
     setEditorStartTab(game ? gameStepIndex(game.stepKey as GameStepKey) + 1 : 0);
     setScreen('edit');
   };
@@ -1036,6 +1037,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
             {currentGame?.stepKey === 'step14' && <Step14ReadAndChoose config={activeLesson.step14} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step15' && <Step15MovementWarmup config={activeLesson.step15} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step16' && <Step16SentencePictureMatch config={activeLesson.step16} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} />}
+            {currentGame?.stepKey === 'step18' && <Step18LetterColoring letter={activeLesson.targetLetter} config={activeLesson.step18} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} />}
             {currentGame?.stepKey === 'step17' && <Step17WordSearch config={activeLesson.step17} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
           </div>
           {currentGame && roomSession?.role === 'teacher' && studentReadyStep === currentStep && <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-center"><p className="text-xs font-black text-emerald-800">✓ Ученик выполнил это задание и ждёт вас.</p>{currentStep < orderedGames.length - 1 ? <button onClick={goNext} className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-white shadow transition hover:bg-emerald-600">Перейти к следующему заданию →</button> : <button onClick={handleFinishLesson} className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-white shadow transition hover:bg-emerald-600">Завершить урок</button>}</div>}

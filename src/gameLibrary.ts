@@ -1,3 +1,4 @@
+import { defaultLetterColoring } from './utils/letterColoring';
 import { LessonData, MemoryPair, ReadingCardItem, ReadingTextPage, Step7Config } from './types';
 import { defaultRocketSyllables } from './utils/rocketSyllables';
 import { defaultColoringStep } from './utils/coloringImage';
@@ -6,7 +7,7 @@ import { defaultMovementWarmup } from './utils/movementWarmup';
 import { defaultSentencePictureMatch } from './utils/sentencePictureMatch';
 import { defaultWordSearch } from './utils/wordSearch';
 
-export type GameStepKey = 'step1' | 'step2' | 'step3' | 'step4' | 'step5' | 'step6' | 'step7' | 'step8' | 'step9' | 'step10' | 'step11' | 'step12' | 'step13' | 'step14' | 'step15' | 'step16' | 'step17';
+export type GameStepKey = 'step1' | 'step2' | 'step3' | 'step4' | 'step5' | 'step6' | 'step7' | 'step8' | 'step9' | 'step10' | 'step11' | 'step12' | 'step13' | 'step14' | 'step15' | 'step16' | 'step17' | 'step18';
 
 export interface GameLibraryItem {
   id: string;
@@ -19,6 +20,7 @@ export interface GameLibraryItem {
 }
 
 export const DEFAULT_GAME_LIBRARY: GameLibraryItem[] = [
+  { id: 'letter-coloring', title: 'Буква-аппликация', emoji: '🧩', category: 'Буквы', description: 'Собери картинку из буквы и отдельных деталей.', stepKey: 'step18' },
   { id: 'coloring', title: 'Раскрась слоги', emoji: '🎨', category: 'Слоги', description: 'Выбирай слог-образец и раскрашивай карточки с таким же слогом.', stepKey: 'step1' },
   { id: 'catch-syllables', title: 'Поймай слоги', emoji: '🎯', category: 'Слоги', description: 'Лови нужные слоги, пока они не упали.', stepKey: 'step2' },
   { id: 'letter-maze', title: 'Дорожка в лабиринте', emoji: '🧭', category: 'Буквы', description: 'Проведи героя по дорожке из изучаемой буквы.', stepKey: 'step3' },
@@ -41,7 +43,7 @@ export const DEFAULT_GAME_LIBRARY: GameLibraryItem[] = [
 export const gameStepIndex = (key: GameStepKey) => Number(key.slice(4)) - 1;
 
 export const lessonGameOrder = (lesson: LessonData) =>
-  lesson.gameOrder?.length ? lesson.gameOrder : DEFAULT_GAME_LIBRARY.filter(game => !['step7', 'step8', 'step9', 'step10', 'step11', 'step12', 'step13', 'step14', 'step15', 'step16', 'step17'].includes(game.stepKey)).map(game => game.id);
+  lesson.gameOrder?.length ? lesson.gameOrder : DEFAULT_GAME_LIBRARY.filter(game => !['step7', 'step8', 'step9', 'step10', 'step11', 'step12', 'step13', 'step14', 'step15', 'step16', 'step17', 'step18'].includes(game.stepKey)).map(game => game.id);
 
 export const cloneLesson = (lesson: LessonData): LessonData => {
   const copy = JSON.parse(JSON.stringify(lesson)) as LessonData;
@@ -55,6 +57,7 @@ export const cloneLesson = (lesson: LessonData): LessonData => {
   if (!copy.step14) copy.step14 = defaultReadAndChooseStep();
   if (!copy.step15) copy.step15 = defaultMovementWarmup();
   if (!copy.step16) copy.step16 = defaultSentencePictureMatch();
+  if (!copy.step18) copy.step18 = defaultLetterColoring();
   if (!copy.step17) copy.step17 = defaultWordSearch();
   if (!copy.step6) copy.step6 = { title: '📖 Читаем слова!', instruction: 'Нажимайте на карточки со словами и читайте их вслух!', cards: [] };
   if (!Number.isFinite(copy.step10.targetCount)) copy.step10.targetCount = 16;

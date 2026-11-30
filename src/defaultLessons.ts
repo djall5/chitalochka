@@ -1,3 +1,4 @@
+import { defaultLetterColoring } from './utils/letterColoring';
 import { LessonData } from './types';
 import { defaultRocketSyllables } from './utils/rocketSyllables';
 import { defaultColoringStep } from './utils/coloringImage';
@@ -112,6 +113,7 @@ export const defaultLessonY: LessonData = {
   step15: defaultMovementWarmup(),
   step16: defaultSentencePictureMatch(),
   step17: defaultWordSearch(),
+  step18: defaultLetterColoring(),
 };
 
 export const defaultLessonS: LessonData = {
@@ -210,6 +212,7 @@ export const defaultLessonS: LessonData = {
   step15: defaultMovementWarmup(),
   step16: defaultSentencePictureMatch(),
   step17: defaultWordSearch(),
+  step18: defaultLetterColoring(),
 };
 
 export const PRESET_LESSONS = [defaultLessonY, defaultLessonS];
