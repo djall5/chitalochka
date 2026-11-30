@@ -270,7 +270,7 @@ export interface LessonData {
   step15: Step15Config;
   step16: Step16Config;
   step17: Step17Config;
-  step18: { title: string; instruction: string };
+  step18: { title: string; instruction: string; targetLetter?: string };
 }
 
 export type LessonStatus = 'in-progress' | 'completed' | 'repeat';

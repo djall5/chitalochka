@@ -3,6 +3,8 @@ import { LessonData } from '../../types';
 
 type Piece = { id: string; name: string; file: string; x: number; y: number; width: number; mirrored?: boolean };
 const initial: Piece[] = [
+  { id: 'eye1', name: 'Глаз', file: 'eye', x: 76, y: 14, width: 11 },
+  { id: 'eye2', name: 'Глаз', file: 'eye', x: 88, y: 14, width: 11, mirrored: true },
   { id: 'mouth', name: 'Улыбка', file: 'mouth', x: 82, y: 34, width: 19 },
   { id: 'leaf', name: 'Листик', file: 'leaf', x: 82, y: 53, width: 19 },
   ...[0, 1, 2, 3].map((n) => ({ id: `seed${n}`, name: 'Семечко', file: 'seed', x: 73 + n * 7, y: 78, width: 8 })),
@@ -66,7 +68,7 @@ function LetterApplique({ config, onPrev, onNext, isLastGame, letter }: Props & 
   return <section className="mx-auto max-w-5xl">
     <h2 className="text-center text-2xl font-black text-purple-800">{title}</h2>
     <p className="my-3 text-center text-base text-slate-600">{instruction}</p>
-    <div ref={board} className="relative w-full overflow-hidden rounded-3xl border border-green-200 bg-gradient-to-br from-green-50 to-amber-50" style={{ aspectRatio: '3 / 2' }}>
+    <div ref={board} className="relative w-full overflow-hidden rounded-3xl border border-green-200 bg-gradient-to-br from-green-50 to-amber-50" style={{ aspectRatio: '3 / 2', backgroundImage: `url(${asset(current.folder, 'background')})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
       <button type="button" onClick={() => speak(letter)} aria-label={`Послушать букву ${letter}`} className="absolute left-[5%] top-[6%] h-[88%] w-[58%]"><img src={asset(current.folder, 'letter')} draggable={false} alt={`Буква ${letter} — ${current.word}`} className="h-full w-full object-contain" /></button>
       <div className="pointer-events-none absolute right-[3%] top-[4%] h-[92%] w-[32%] rounded-3xl border border-green-200 bg-white/55" />
       {pieces.map(piece => <button key={piece.id} type="button" aria-label={piece.name} aria-pressed={selected === piece.id} onPointerDown={e => start(e, piece)} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }} onKeyDown={e => { if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return; e.preventDefault(); setSelected(piece.id); setHistory(h => [...h.slice(-29), pieces]); setPieces(list => list.map(p => p.id === piece.id ? { ...p, x: Math.max(3, Math.min(97, p.x + (e.key === 'ArrowRight' ? 2 : e.key === 'ArrowLeft' ? -2 : 0))), y: Math.max(5, Math.min(95, p.y + (e.key === 'ArrowDown' ? 2 : e.key === 'ArrowUp' ? -2 : 0))) } : p)); }} className={`absolute touch-none cursor-grab active:cursor-grabbing ${selected === piece.id ? 'drop-shadow-[0_0_4px_#7c3aed]' : ''}`} style={{ left: `${piece.x}%`, top: `${piece.y}%`, width: `${piece.width}%`, transform: `translate(-50%, -50%)` }}><img draggable={false} src={asset(current.folder, piece.file)} alt="" className="w-full" style={{ transform: piece.mirrored ? 'scaleX(-1)' : undefined }} /></button>)}
