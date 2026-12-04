@@ -8,6 +8,16 @@ import { CITY_CATALOG, CityItemId, cityItem, footprint, placementError } from '.
 
 type Props = { studentId: string; studentName: string; token: string; onClose: () => void; demo?: boolean };
 const W = 2000, H = 800, TOP = 240, CELL = 40, LEFT = 200;
+const BUILDING_SCALE = 1.2;
+function visualBounds(itemId: CityItemId, cell: number) {
+  const item = cityItem(itemId)!;
+  const scale = item.category === 'homes' ? BUILDING_SCALE : 1;
+  const width = item.width * CELL, height = item.height * CELL + 20;
+  // Grow from the bottom centre so the building remains grounded on its original plot.
+  return { x: LEFT + cell % CITY_COLS * CELL - width * (scale - 1) / 2,
+    y: TOP + Math.floor(cell / CITY_COLS) * CELL - 20 - height * (scale - 1),
+    width: width * scale, height: height * scale };
+}
 
 export function CityGame({ studentId, studentName, token, onClose, demo = false }: Props) {
   const [world, setWorld] = useState<CitySnapshot | null>(null);
@@ -64,7 +74,12 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
   const price = mode === 'place' ? item.price : removal ? removal.paid : changed.length * ROAD_PRICE;
   const preview = new Set(existing);
   if (mode === 'build') draft.forEach(cell => preview.add(cell));
-  const selected = new Set(draft);
+  const roadPath = [...preview].map(cell => {
+    const col = cell % CITY_COLS, row = Math.floor(cell / CITY_COLS);
+    const x = LEFT + (col + .5) * CELL, y = TOP + (row + .5) * CELL;
+    return `M${x} ${y}h.01` + (col < CITY_COLS - 1 && preview.has(cell + 1) ? `M${x} ${y}h${CELL}` : '')
+      + (row < CITY_ROWS - 1 && preview.has(cell + CITY_COLS) ? `M${x} ${y}v${CELL}` : '');
+  }).join(' ');
   const pointCell = (x: number, y: number) => {
     const rect = scene.current!.getBoundingClientRect();
     const col = Math.floor(((x - rect.left) / rect.width * W - LEFT) / CELL);
@@ -110,29 +125,45 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
             }
             current.last = cell;
           }} onPointerUp={() => { gesture.current = null; }} onPointerCancel={() => { gesture.current = null; }} onLostPointerCapture={() => { gesture.current = null; }}>
-          <defs><pattern id="city-pavers" width="24" height="16" patternUnits="userSpaceOnUse"><rect width="24" height="16" fill="#e5c398"/><path d="M0 0H24M0 8H24M0 16H24M12 0V8M0 8V16M24 8V16" stroke="#bd976b" strokeWidth="1"/></pattern></defs>
+          <defs>
+            <pattern id="city-pavers" width="64" height="48" patternUnits="userSpaceOnUse">
+              <rect width="64" height="48" fill="#a69a7c"/>
+              <g stroke="#8f8870" strokeWidth=".8" strokeLinejoin="round">
+                <path d="M2 2 17 1 20 5 18 14 4 15 1 11Z" fill="#d6c7a7"/>
+                <path d="M23 2 40 1 43 5 41 14 23 15 21 11Z" fill="#c8bc9d"/>
+                <path d="M46 2 60 1 63 5 61 14 46 15 44 10Z" fill="#e1d2b1"/>
+                <path d="M1 19 9 18 11 23 9 30 1 31Z" fill="#bdb79d"/>
+                <path d="M15 18 31 17 34 22 31 31 15 30 12 25Z" fill="#ded0b1"/>
+                <path d="M38 18 53 17 56 22 54 31 38 30 35 26Z" fill="#c5c0a6"/>
+                <path d="M59 18 64 18 64 31 59 30 57 25Z" fill="#d6c4a2"/>
+                <path d="M2 35 19 34 22 39 19 46 3 47 1 42Z" fill="#cec3a6"/>
+                <path d="M26 35 41 34 44 38 42 47 25 46 23 41Z" fill="#e0d0ab"/>
+                <path d="M48 35 61 34 63 40 60 46 48 47 45 41Z" fill="#c2b99e"/>
+              </g>
+              <path d="M5 4 15 3M25 4 37 3M48 4 58 3M17 20 28 19M40 20 51 19M5 37 17 36M28 37 39 36M50 37 59 36" stroke="#f6ead1" strokeWidth="1" opacity=".65" strokeLinecap="round"/>
+              <g fill="#8c856d" opacity=".3"><circle cx="9" cy="9" r=".7"/><circle cx="30" cy="8" r=".6"/><circle cx="51" cy="9" r=".8"/><circle cx="23" cy="25" r=".8"/><circle cx="46" cy="25" r=".6"/><circle cx="12" cy="41" r=".9"/><circle cx="33" cy="41" r=".6"/></g>
+            </pattern>
+          </defs>
           {mode !== 'pan' && <g stroke="#fff" strokeOpacity=".35" fill="none">{Array.from({ length: CITY_COLS + 1 }, (_, x) => <path key={`x${x}`} d={`M${LEFT + x * CELL} ${TOP}v${CITY_ROWS * CELL}`} />)}{Array.from({ length: CITY_ROWS + 1 }, (_, y) => <path key={`y${y}`} d={`M${LEFT} ${TOP + y * CELL}h${CITY_COLS * CELL}`} />)}</g>}
-          {[...preview].map(cell => {
-            const x = cell % CITY_COLS, y = Math.floor(cell / CITY_COLS), cx = LEFT + (x + .5) * CELL, cy = TOP + (y + .5) * CELL;
-            const isDraft = selected.has(cell) && (mode === 'remove' || !existing.has(cell));
-            const fill = isDraft ? mode === 'remove' ? '#e68575' : '#f4e4ad' : 'url(#city-pavers)';
-            return <g key={cell} opacity={isDraft ? .75 : 1} fill={fill}>
-              <rect x={cx - 17} y={cy - 17} width="34" height="34" rx="12"/>
-              {x < CITY_COLS - 1 && preview.has(cell + 1) && <rect x={cx} y={cy - 17} width={CELL} height="34"/>}
-              {y < CITY_ROWS - 1 && preview.has(cell + CITY_COLS) && <rect x={cx - 17} y={cy} width="34" height={CELL}/>}
-            </g>;
-          })}
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
+            <path d={roadPath} stroke="#566342" strokeOpacity=".16" strokeWidth="41" transform="translate(0 2)"/>
+            <path d={roadPath} stroke="#9b9875" strokeWidth="38"/>
+            <path d={roadPath} stroke="#c0b38e" strokeWidth="35"/>
+            <path d={roadPath} stroke="url(#city-pavers)" strokeWidth="32"/>
+          </g>
+          {draft.filter(cell => mode === 'remove' || !existing.has(cell)).map(cell => <rect key={cell}
+            x={LEFT + cell % CITY_COLS * CELL + 3} y={TOP + Math.floor(cell / CITY_COLS) * CELL + 3}
+            width="34" height="34" rx="12" pointerEvents="none" fill={mode === 'remove' ? '#e68575' : '#f4e4ad'} opacity=".55"/>)}
           {[...objects].sort((a,b) => a.cell + cityItem(a.itemId)!.height * CITY_COLS - b.cell - cityItem(b.itemId)!.height * CITY_COLS).map(object => {
             const definition = cityItem(object.itemId)!;
-            const x = LEFT + object.cell % CITY_COLS * CELL, y = TOP + Math.floor(object.cell / CITY_COLS) * CELL;
             return <g key={object.id} pointerEvents="none" opacity={removeId === object.id ? .5 : 1}>
               <title>{definition.name}</title>
-              <foreignObject x={x} y={y - 20} width={definition.width * CELL} height={definition.height * CELL + 20}><CitySprite itemId={object.itemId}/></foreignObject>
+              <foreignObject {...visualBounds(object.itemId, object.cell)}><CitySprite itemId={object.itemId}/></foreignObject>
             </g>;
           })}
           {mode === 'place' && placement && <g pointerEvents="none">
             <rect x={LEFT + placement.cell % CITY_COLS * CELL} y={TOP + Math.floor(placement.cell / CITY_COLS) * CELL} width={item.width * CELL} height={item.height * CELL} rx="8" fill={placeError ? '#d85d51' : '#8ed18b'} opacity=".55" stroke={placeError ? '#a43228' : '#347c3b'} strokeWidth="3"/>
-            <foreignObject x={LEFT + placement.cell % CITY_COLS * CELL} y={TOP + Math.floor(placement.cell / CITY_COLS) * CELL - 20} width={item.width * CELL} height={item.height * CELL + 20} opacity=".7"><CitySprite itemId={itemId}/></foreignObject>
+            <foreignObject {...visualBounds(itemId, placement.cell)} opacity=".7"><CitySprite itemId={itemId}/></foreignObject>
           </g>}
         </svg>
       </div>
