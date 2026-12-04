@@ -1,7 +1,17 @@
 import { cityItem, CityItemId } from '../city/cityModel';
 
-/** Vector pieces stay crisp at every city zoom level and share the scene's warm palette. */
+// Four columns and two rows; render each transparent atlas region without altering the source image.
+const buildingTiles: Partial<Record<CityItemId, [number, number]>> = {
+  cottage: [0, 0], townhouse: [1, 0], library: [2, 0], school: [3, 0],
+  bakery: [0, 1], police: [1, 1], fire: [2, 1], playground: [3, 1],
+};
 export function CitySprite({ itemId }: { itemId: CityItemId }) {
+  const tile = buildingTiles[itemId];
+  if (tile) return <svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+    <svg x="0" y="0" width="100" height="100" viewBox={`${tile[0] * 100} ${tile[1] * 100} 100 100`} style={{ overflow: 'hidden' }}>
+    <image href={`${import.meta.env.BASE_URL}city/buildings-v2.png`} x="0" y="0" width="400" height="200"/>
+    </svg>
+  </svg>;
   const item = cityItem(itemId)!;
   let art;
   if (itemId === 'tree') art = <><path d="M95 140Q106 109 98 64" stroke="#8b6744" strokeWidth="12" fill="none"/><path d="m100 100-25-24m26 12 23-23" stroke="#8b6744" strokeWidth="6"/><g stroke="#52813e" strokeWidth="2"><circle cx="70" cy="61" r="30" fill="#80ab51"/><circle cx="125" cy="64" r="31" fill="#6e9f49"/><circle cx="98" cy="42" r="35" fill="#94bb5d"/></g><path d="M77 37q12-12 25-10" fill="none" stroke="#bedb80" strokeWidth="5" strokeLinecap="round"/></>;
