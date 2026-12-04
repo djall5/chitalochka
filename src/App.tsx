@@ -33,6 +33,7 @@ import { CloudLogin, CloudWorkspace, WorkspaceSnapshot, createStudentPortalLink,
 import { LessonRoomSession, createLessonRoomSession, loadLessonRoomSession, saveLessonRoomView, closeLessonRoomSession } from './cloud/lessonRoomSession';
 import { StudentPortalDashboard } from './components/StudentPortalDashboard';
 import { DesertGame } from './components/DesertGame';
+import { CityGame } from './components/CityGame';
 import { applyDesertAction, blankDesert, DesertAction, DesertState, desertBalance } from './desert/desertModel';
 
 const ACTIVE_LESSON_KEY = 'literacy_game_lesson_v2';
@@ -179,7 +180,7 @@ function findElementAtPath(root: Element, path: number[]) {
   return current;
 }
 
-type Screen = 'library' | 'builder' | 'preview' | 'play' | 'edit' | 'student' | 'student-select' | 'student-portal' | 'desert';
+type Screen = 'library' | 'builder' | 'preview' | 'play' | 'edit' | 'student' | 'student-select' | 'student-portal' | 'desert' | 'city';
 
 type ActiveRoomSession = LessonRoomSession & { role: RoomRole };
 
@@ -206,6 +207,12 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   const [desertSnapshot, setDesertSnapshot] = useState<{ studentId: string; desert: DesertState; earned: number } | null>(null);
   const [desertReturnScreen, setDesertReturnScreen] = useState<Screen>('student');
   const [desertLoading, setDesertLoading] = useState(false);
+  const [cityReturnScreen, setCityReturnScreen] = useState<Screen>('student');
+  const openCity = () => { setCityReturnScreen(screen); setShowCompletion(false); setScreen('city'); };
+  const closeCity = () => {
+    setScreen(cityReturnScreen);
+    if (activeStudent) void loadStudentDesert(activeStudent.id, studentPortalToken).then(result => setDesertSnapshot({ studentId: activeStudent.id, ...result })).catch(() => setDesertSnapshot(null));
+  };
   // A read that began before a mutation must never overwrite the newer world.
   // This matters when the same student opens the desert on two devices.
   const desertRevisionRef = useRef(0);
@@ -1004,9 +1011,9 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       <main className={`w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} flex-1 flex flex-col items-center justify-center`}>
         {screen === 'play' && !studentPortalToken && (!roomSession || roomSession.role === 'teacher') && <ClassroomPanel configured={collaboration.configured} roomId={collaboration.roomId} roomLink={roomLink} expiresAt={roomSession?.expiresAt} role={collaboration.role} status={collaboration.status} statusMessage={collaboration.statusMessage} members={collaboration.members} lastAction={collaboration.lastAction} onCreate={createClassroom} onJoin={collaboration.join} onLeave={leaveClassroom} />}
         {screen === 'student-select' && <StudentSelection students={students} onSelect={handleSelectStudent} onCreate={handleCreateStudent} />}
-        {screen === 'student-portal' && activeStudent && <StudentPortalDashboard student={activeStudent} availablePoints={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onStart={item => handleOpenLesson(item, 'play')} />}
+        {screen === 'student-portal' && activeStudent && <StudentPortalDashboard onOpenCity={openCity} student={activeStudent} availablePoints={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onStart={item => handleOpenLesson(item, 'play')} />}
         {screen === 'library' && <TeacherWorkspace lessons={lessons} games={games} onNewLesson={handleNewLesson} onUseGameInLesson={handleUseGameInLesson} onOpenLesson={handleOpenLesson} onDeleteLesson={handleDeleteLesson} getLessonStatus={getLessonStatus} getLessonCompletedAt={getLessonCompletedAt} onLessonStatusChange={handleLessonStatusChange} onCreateGame={handleCreateGame} onOpenStudent={() => setScreen('student')} studentName={studentName} onSwitchStudent={() => setScreen('student-select')} />}
-        {screen === 'student' && activeStudent && <StudentProfile studentId={activeStudent.id} name={studentName} attempts={studentAttempts} lessons={lessons} games={games} learningProgress={activeStudent.learningProgress} teacherNotes={activeStudent.teacherNotes || ''} parentReports={activeStudent.parentReports || []} saveState={cloudSaveState} onNameChange={handleStudentName} onLearningProgressChange={learningProgress => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, learningProgress } : student))} onTeacherNotesChange={teacherNotes => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, teacherNotes } : student))} onParentReportsChange={parentReports => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, parentReports } : student))} onBack={() => setScreen('library')} onCreatePortalLink={createStudentPortalLink} character={activeStudent.character} onCharacterChange={character => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, character } : student))} desertBalance={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onAwardPoints={awardStudentPoints} onOpenDesert={() => void openDesert()} />}
+        {screen === 'student' && activeStudent && <StudentProfile studentId={activeStudent.id} name={studentName} attempts={studentAttempts} lessons={lessons} games={games} learningProgress={activeStudent.learningProgress} teacherNotes={activeStudent.teacherNotes || ''} parentReports={activeStudent.parentReports || []} saveState={cloudSaveState} onNameChange={handleStudentName} onLearningProgressChange={learningProgress => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, learningProgress } : student))} onTeacherNotesChange={teacherNotes => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, teacherNotes } : student))} onParentReportsChange={parentReports => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, parentReports } : student))} onBack={() => setScreen('library')} onCreatePortalLink={createStudentPortalLink} character={activeStudent.character} onCharacterChange={character => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, character } : student))} desertBalance={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onAwardPoints={awardStudentPoints} onOpenCity={openCity} onOpenDesert={() => void openDesert()} />}
         {screen === 'builder' && <LessonBuilder key={lesson.id} initialLesson={lesson} games={games} student={activeStudent} isEditing={builderEditing} onBack={() => setScreen('library')} onSave={handleSaveBuiltLesson} onPreview={handlePreviewBuiltLesson} />}
         {screen === 'edit' && <LessonEditor lesson={lesson} onSave={handleSaveLesson} onClose={() => setScreen('play')} activeStepTab={editorStartTab} />}
         {(screen === 'play' || screen === 'preview') && <div ref={lessonSurfaceRef} className={`w-full ${currentGame?.stepKey === 'step18' ? 'max-w-[1100px]' : 'max-w-[650px]'} bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-pink-200 p-4 md:p-7 relative text-center`}>
@@ -1048,6 +1055,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       </main>
 
       {showCompletion && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-sm rounded-3xl border-4 border-pink-200 bg-white p-7 text-center shadow-2xl"><div className="text-5xl">🏆</div><h2 className="mt-3 text-2xl font-black text-pink-600">Урок завершён!</h2><p className="mt-2 text-sm font-semibold text-slate-600">{displayStudentName} заработал(а) <strong className="text-amber-600">{score} баллов</strong>.</p><button disabled={desertLoading} onClick={() => void openDesert()} className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{desertLoading ? 'Открываем…' : '🌍 Перейти в пустыню'}</button><button onClick={() => { setShowCompletion(false); void collaboration.leave(); setScreen(studentPortalToken ? 'student-portal' : 'library'); }} className="mt-2 w-full rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-black text-slate-600">Завершить и выйти</button></div></div>}
+      {screen === 'city' && activeStudent && <CityGame key={activeStudent.id} studentId={activeStudent.id} studentName={activeStudent.name} token={studentPortalToken} onClose={closeCity} />}
       {screen === 'desert' && desertSnapshot && <DesertGame studentName={displayStudentName} earned={desertSnapshot.earned} desert={desertSnapshot.desert} character={activeStudent?.character || roomCharacter} onAction={performDesertAction} onRefresh={collaboration.role === 'student' && !studentPortalToken ? undefined : refreshDesertWorld} onClose={closeDesert} />}
 
       {(screen === 'play' || cloud.session) && <footer className={`mt-4 flex w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} flex-wrap items-center justify-between gap-3 rounded-2xl border border-pink-100 bg-white/75 px-4 py-3 text-xs font-semibold text-slate-500 shadow-sm`}>
@@ -1106,6 +1114,7 @@ export default function App() {
   const roomId = params.get('room') || '';
   const roomToken = params.get('token') || '';
   const roomRole: RoomRole = params.get('role') === 'teacher' ? 'teacher' : 'student';
+  if (params.get('city') === 'demo') return <CityGame studentId="demo" studentName="Пробный город" token="" demo onClose={() => { window.location.href = window.location.pathname; }} />;
   if (portalToken) return <StudentPortalEntry token={portalToken} cloud={cloud} />;
   if (roomId && roomToken) {
     if (roomRole === 'teacher' && (!cloud.configured || !cloud.session)) return <CloudLogin configured={cloud.configured} signIn={cloud.signIn} signUp={cloud.signUp} />;

@@ -1,0 +1,96 @@
+export const CITY_COLS = 40;
+export const CITY_ROWS = 12;
+export const ROAD_PRICE = 5;
+export const CITY_CATALOG = [
+  { id: 'cottage', name: 'Уютный домик', category: 'homes', price: 60, width: 3, height: 2, color: '#d8794d', badge: '⌂' },
+  { id: 'townhouse', name: 'Городской дом', category: 'homes', price: 90, width: 3, height: 2, color: '#8caec5', badge: '⌂' },
+  { id: 'library', name: 'Библиотека', category: 'homes', price: 120, width: 4, height: 3, color: '#bd8059', badge: '📖' },
+  { id: 'playground', name: 'Игровая площадка', category: 'homes', price: 80, width: 4, height: 3, color: '#e7ad4f', badge: '🛝' },
+  { id: 'police', name: 'Полицейский участок', category: 'homes', price: 130, width: 4, height: 3, color: '#668fc0', badge: '★' },
+  { id: 'fire', name: 'Пожарная станция', category: 'homes', price: 130, width: 4, height: 3, color: '#c66552', badge: '🔥' },
+  { id: 'school', name: 'Школа', category: 'homes', price: 150, width: 5, height: 3, color: '#dda654', badge: '🔔' },
+  { id: 'bakery', name: 'Пекарня', category: 'homes', price: 90, width: 3, height: 2, color: '#dc9976', badge: '🥐' },
+  { id: 'tree', name: 'Дерево', category: 'decor', price: 20, width: 2, height: 2, color: '#629747', badge: '' },
+  { id: 'flowers', name: 'Клумба', category: 'decor', price: 15, width: 2, height: 1, color: '#e993b1', badge: '' },
+  { id: 'bench', name: 'Скамейка', category: 'decor', price: 15, width: 2, height: 1, color: '#a87e52', badge: '' },
+  { id: 'lamp', name: 'Фонарь', category: 'decor', price: 20, width: 1, height: 1, color: '#e4bf63', badge: '' },
+  { id: 'fountain', name: 'Фонтан', category: 'decor', price: 70, width: 3, height: 3, color: '#7fc3d1', badge: '' },
+] as const;
+export type CityItemId = typeof CITY_CATALOG[number]['id'];
+export interface CityObject { id: string; itemId: CityItemId; cell: number; paid: number }
+export interface CityState { roads: number[]; objects?: CityObject[] }
+export const cityItem = (id: string) => CITY_CATALOG.find(item => item.id === id);
+export function footprint(itemId: string, cell: number): number[] {
+  const item = cityItem(itemId);
+  if (!item || !validCell(cell) || cell % CITY_COLS + item.width > CITY_COLS || Math.floor(cell / CITY_COLS) + item.height > CITY_ROWS) return [];
+  return Array.from({ length: item.width * item.height }, (_, i) => cell + Math.floor(i / item.width) * CITY_COLS + i % item.width);
+}
+export function placementError(city: CityState, itemId: string, cell: number): string {
+  const cells = footprint(itemId, cell);
+  if (!cells.length) return 'Постройка должна целиком помещаться на поле.';
+  const occupied = new Set([...city.roads, ...(city.objects || []).flatMap(object => footprint(object.itemId, object.cell))]);
+  return cells.some(value => occupied.has(value)) ? 'Это место занято дорогой или другой постройкой.' : '';
+}
+export interface CitySnapshot { city: CityState; available: number }
+export type CityAction = { type: 'build' | 'remove'; cells: number[] } | { type: 'place'; id: string; itemId: CityItemId; cell: number } | { type: 'removeObject'; id: string };
+export function normalizeCity(input: unknown): CityState {
+  const roads = (input as Partial<CityState> | null)?.roads;
+  const result: CityState = { roads: Array.isArray(roads) ? [...new Set(roads.filter(validCell))].sort((a, b) => a - b) : [] };
+  const objects = (input as Partial<CityState> | null)?.objects;
+  if (Array.isArray(objects)) {
+    result.objects = [];
+    for (const object of objects) {
+      if (!object || typeof object.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(object.id) || !cityItem(object.itemId) || !Number.isSafeInteger(object.paid) || object.paid < 0 || result.objects.some(other => other.id === object.id) || placementError(result, object.itemId, object.cell)) continue;
+      result.objects.push({ id: object.id, itemId: object.itemId, cell: object.cell, paid: object.paid });
+    }
+  }
+  return result;
+}
+export function validCell(cell: unknown): cell is number {
+  return Number.isInteger(cell) && Number(cell) >= 0 && Number(cell) < CITY_COLS * CITY_ROWS;
+}
+/** Orthogonal interpolation prevents gaps even on fast pointer movements. */
+export function roadLine(from: number, to: number): number[] {
+  if (!validCell(from) || !validCell(to)) return [];
+  let x = from % CITY_COLS, y = Math.floor(from / CITY_COLS);
+  const tx = to % CITY_COLS, ty = Math.floor(to / CITY_COLS), cells = [from];
+  while (x !== tx || y !== ty) {
+    if (Math.abs(tx - x) >= Math.abs(ty - y) && x !== tx) x += Math.sign(tx - x);
+    else y += Math.sign(ty - y);
+    cells.push(y * CITY_COLS + x);
+  }
+  return cells;
+}
+export function applyCityAction(snapshot: CitySnapshot, action: CityAction): CitySnapshot {
+  const objects = snapshot.city.objects || [];
+  if (action.type === 'place') {
+    if (!/^[a-zA-Z0-9-]{1,80}$/.test(action.id)) throw new Error('Некорректная покупка.');
+    const previous = objects.find(object => object.id === action.id);
+    if (previous) {
+      if (previous.itemId !== action.itemId || previous.cell !== action.cell) throw new Error('Покупка уже обработана.');
+      return snapshot;
+    }
+    const item = cityItem(action.itemId);
+    if (!item) throw new Error('Неизвестный предмет.');
+    const error = placementError(snapshot.city, action.itemId, action.cell);
+    if (error) throw new Error(error);
+    if (snapshot.available < item.price) throw new Error('Не хватает баллов для покупки.');
+    return { city: { ...snapshot.city, objects: [...objects, { id: action.id, itemId: item.id, cell: action.cell, paid: item.price }] }, available: snapshot.available - item.price };
+  }
+  if (action.type === 'removeObject') {
+    const object = objects.find(object => object.id === action.id);
+    if (!object) return snapshot;
+    return { city: { ...snapshot.city, objects: objects.filter(value => value.id !== action.id) }, available: snapshot.available + object.paid };
+  }
+  if (!['build', 'remove'].includes(action.type) || !Array.isArray(action.cells) || action.cells.length > CITY_COLS * CITY_ROWS || !action.cells.every(validCell)) throw new Error('Некорректный участок дороги.');
+  const roads = new Set(snapshot.city.roads);
+  const occupied = new Set(objects.flatMap(object => footprint(object.itemId, object.cell)));
+  let cost = 0;
+  for (const cell of new Set(action.cells)) {
+    if (action.type === 'build' && occupied.has(cell)) throw new Error('Нельзя строить дорогу через постройку.');
+    if (action.type === 'build' && !roads.has(cell)) { roads.add(cell); cost += ROAD_PRICE; }
+    if (action.type === 'remove' && roads.delete(cell)) cost -= ROAD_PRICE;
+  }
+  if (cost > snapshot.available) throw new Error('Не хватает баллов. Заработай их на занятиях или сократи дорогу.');
+  return { city: { ...snapshot.city, roads: [...roads].sort((a, b) => a - b) }, available: snapshot.available - cost };
+}
