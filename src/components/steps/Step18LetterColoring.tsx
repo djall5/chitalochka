@@ -17,13 +17,60 @@ const sets: Record<string, { folder: string; word: string; pieces: Piece[] }> = 
     { id: 'head', name: 'Голова бабочки', file: 'head', x: 76, y: 70, width: 15 },
     { id: 'antennae', name: 'Усики', file: 'antennae', x: 88, y: 78, width: 15 },
   ] },
+  'Г': { folder: 'g', word: 'ГУСЬ', pieces: [
+    { id: 'head', name: 'Голова и шея', file: 'head', x: 78, y: 20, width: 20 },
+    { id: 'wing', name: 'Крыло', file: 'wing', x: 87, y: 43, width: 18 },
+    { id: 'foot1', name: 'Лапка', file: 'foot', x: 75, y: 66, width: 12 },
+    { id: 'foot2', name: 'Вторая лапка', file: 'foot', x: 89, y: 66, width: 12, mirrored: true },
+    { id: 'tail', name: 'Хвост', file: 'tail', x: 82, y: 85, width: 16 },
+  ] },
+  'Д': { folder: 'd', word: 'ДИНОЗАВР', pieces: [
+    { id: 'head', name: 'Голова динозавра', file: 'head', x: 76, y: 18, width: 19 },
+    { id: 'leg1', name: 'Лапка', file: 'leg', x: 89, y: 18, width: 12 },
+    { id: 'leg2', name: 'Вторая лапка', file: 'leg', x: 75, y: 43, width: 12, mirrored: true },
+    { id: 'tail', name: 'Хвост', file: 'tail', x: 88, y: 44, width: 20 },
+    { id: 'spot1', name: 'Пятнышко', file: 'spot', x: 76, y: 70, width: 9 },
+    { id: 'spot2', name: 'Второе пятнышко', file: 'spot', x: 88, y: 70, width: 9 },
+  ] },
+  'Е': { folder: 'e', word: 'ЕНОТ', pieces: [
+    { id: 'head', name: 'Мордочка енота', file: 'head', x: 76, y: 17, width: 17 },
+    { id: 'ear1', name: 'Ушко', file: 'ear', x: 88, y: 18, width: 12 },
+    { id: 'ear2', name: 'Второе ушко', file: 'ear', x: 76, y: 42, width: 12, mirrored: true },
+    { id: 'paw1', name: 'Лапка', file: 'paw', x: 88, y: 43, width: 12 },
+    { id: 'paw2', name: 'Вторая лапка', file: 'paw', x: 75, y: 69, width: 12 },
+    { id: 'tail', name: 'Полосатый хвост', file: 'tail', x: 88, y: 70, width: 17 },
+  ] },
+  'Ё': { folder: 'yo', word: 'ЁЖ', pieces: [
+    { id: 'face', name: 'Мордочка ёжика', file: 'face', x: 76, y: 18, width: 18 },
+    { id: 'spine1', name: 'Иголки', file: 'spine', x: 88, y: 18, width: 17 },
+    { id: 'spine2', name: 'Ещё иголки', file: 'spine', x: 77, y: 45, width: 17 },
+    { id: 'paw1', name: 'Лапка', file: 'paw', x: 88, y: 45, width: 12 },
+    { id: 'paw2', name: 'Вторая лапка', file: 'paw', x: 76, y: 72, width: 12 },
+    { id: 'apple', name: 'Яблоко', file: 'apple', x: 88, y: 72, width: 13 },
+  ] },
+  'Ж': { folder: 'zh', word: 'ЖУК', pieces: [
+    { id: 'head', name: 'Голова жука', file: 'head', x: 76, y: 18, width: 17 },
+    { id: 'wing1', name: 'Крыло', file: 'wing', x: 88, y: 18, width: 17 },
+    { id: 'wing2', name: 'Второе крыло', file: 'wing', x: 76, y: 45, width: 17, mirrored: true },
+    { id: 'leg1', name: 'Лапка', file: 'leg', x: 88, y: 45, width: 13 },
+    { id: 'leg2', name: 'Вторая лапка', file: 'leg', x: 76, y: 72, width: 13, mirrored: true },
+    { id: 'antenna', name: 'Усик', file: 'antenna', x: 88, y: 72, width: 13 },
+  ] },
+  'З': { folder: 'z', word: 'ЗМЕЯ', pieces: [
+    { id: 'head', name: 'Голова змеи', file: 'head', x: 76, y: 18, width: 19 },
+    { id: 'tongue', name: 'Язычок', file: 'tongue', x: 88, y: 18, width: 13 },
+    { id: 'eye', name: 'Глаз', file: 'eye', x: 76, y: 45, width: 11 },
+    { id: 'spot1', name: 'Пятнышко', file: 'spot', x: 88, y: 45, width: 12 },
+    { id: 'spot2', name: 'Второе пятнышко', file: 'spot', x: 76, y: 72, width: 12 },
+    { id: 'spot3', name: 'Третье пятнышко', file: 'spot', x: 88, y: 72, width: 12 },
+  ] },
   'В': { folder: 'v', word: 'ВЕРБЛЮД', pieces: [
     { id: 'head', name: 'Голова', file: 'head', x: 81, y: 20, width: 25 },
     ...[0, 1, 2, 3].map(n => ({ id: `leg${n}`, name: 'Нога', file: 'leg', x: 72 + n * 7, y: 57, width: 9 })),
     { id: 'tail', name: 'Хвост', file: 'tail', x: 82, y: 82, width: 15 },
   ] },
 };
-const asset = (folder: string, name: string) => `${import.meta.env.BASE_URL}games/letter-applique/${folder}/${name}.png`;
+const asset = (folder: string, name: string) => `${import.meta.env.BASE_URL}games/letter-applique/${folder}/${name}.${['d', 'e', 'yo', 'zh', 'z'].includes(folder) ? 'svg' : 'png'}`;
 type Props = { letter?: string; config: LessonData['step18']; onPrev: () => void; onNext: () => void; isLastGame?: boolean };
 export function Step18LetterColoring(props: Props) {
   const letter = props.letter?.trim().toLocaleUpperCase('ru-RU') || '';
