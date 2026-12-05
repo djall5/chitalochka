@@ -34,7 +34,6 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
   const [itemId, setItemId] = useState<CityItemId>('cottage');
   const [placement, setPlacement] = useState<{ id: string; cell: number; x: number; y: number } | null>(null);
   const [editPosition, setEditPosition] = useState<{x: number; y: number} | null>(null);
-  const [moving, setMoving] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [editScale, setEditScale] = useState(1);
   const [editDirection, setEditDirection] = useState<VehicleDirection>('side');
@@ -79,6 +78,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
   const objects = world?.city.objects || [];
   const editing = objects.find(object => object.id === editId);
   const item = cityItem(itemId)!;
+  const activeItem = editing ? cityItem(editing.itemId)! : item;
   const removal = objects.find(object => object.id === removeId);
   const placeError = placement && world ? freePositionError(itemId, placement.x, placement.y) : '';
   const objectAt = (cell: number) => objects.find(object => footprint(object.itemId, object.cell).includes(cell));
@@ -114,6 +114,18 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
       return px >= rect.x && px <= rect.x + rect.width && py >= rect.y && py <= rect.y + rect.height;
     });
   };
+  const centredPoint = (clientX: number, clientY: number, id: CityItemId) => {
+    const point = freePoint(clientX, clientY), definition = cityItem(id)!;
+    const fullScale = editScale * (definition.category === 'homes' ? BUILDING_SCALE : 1);
+    const height = definition.height + 20 / CELL;
+    return { x: point.x - definition.width / 2, y: point.y + 20 / CELL - height + height * fullScale / 2 };
+  };
+  const resize = (next: number) => {
+    const delta = (next - editScale) * (activeItem.category === 'homes' ? BUILDING_SCALE : 1) * (activeItem.height + 20 / CELL) / 2;
+    if (mode === 'place') setPlacement(value => value ? { ...value, y: value.y + delta } : value);
+    else setEditPosition(value => value ? { ...value, y: value.y + delta } : value);
+    setEditScale(next);
+  };
   const pan = (direction: number) => viewport.current?.scrollBy({ left: direction * viewport.current.clientWidth / 3, behavior: 'smooth' });
   const saveAppearance = async () => {
     if (!world || !editing || saving.current) return;
@@ -129,14 +141,14 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
     if (!world || saving.current || (mode === 'pan' || mode === 'edit')) return;
     if (mode === 'place' ? !placement || !!placeError : !removal && !changed.length) return;
     saving.current = true; ++revision.current; setBusy(true); setError('');
-    const action: CityAction = mode === 'place' ? { type: 'place', itemId, ...placement! } : removal ? { type: 'removeObject', id: removal.id } : { type: mode, cells: changed, surface: roadSurface };
+    const action: CityAction = mode === 'place' ? { type: 'place', itemId, ...placement!, scale: editScale, mirrored: editMirrored, direction: editDirection } : removal ? { type: 'removeObject', id: removal.id } : { type: mode, cells: changed, surface: roadSurface };
     try {
       const result = demo ? applyCityAction(world, action) : await cityRequest(studentId, token, action);
       setWorld(result); setDraft([]); setPlacement(null); setRemoveId(null); setNotice(mode === 'place' ? `${item.name} теперь в твоём городе!` : mode === 'build' ? 'Дорога построена! Продолжим?' : 'Убрано, баллы возвращены.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Не удалось сохранить. Повтори попытку.'); }
     finally { saving.current = false; setBusy(false); }
   };
-  const chooseMode = (next: typeof mode) => { if (busy) return; setDraft([]); setPlacement(null); setRemoveId(null); setEditId(null); setEditPosition(null); setMoving(false); setShop(null); setMode(next); setError(''); };
+  const chooseMode = (next: typeof mode) => { if (busy) return; setDraft([]); setPlacement(null); setRemoveId(null); setEditId(null); setEditPosition(null);  setShop(null); setMode(next); setEditScale(1); setEditMirrored(false); setEditDirection('side'); setError(''); };
   return <section className="city-game" aria-label={`Город ученика ${studentName}`}>
     <div ref={viewport} className="city-viewport" onScroll={e => {
       const el = e.currentTarget; setPosition(el.scrollLeft / Math.max(1, el.scrollWidth - el.clientWidth));
@@ -147,7 +159,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
             if (busy || !world || e.button !== 0) return;
             if (mode === 'edit') {
               const object = hitObject(e.clientX, e.clientY);
-              if (editing && moving) { const point = freePoint(e.clientX, e.clientY); if (!freePositionError(editing.itemId, point.x, point.y)) { setEditPosition(point); setMoving(false); } else setError('Выбери место внутри поля.'); return; }
+              if (editing) { const point = centredPoint(e.clientX, e.clientY, editing.itemId); if (!freePositionError(editing.itemId, point.x, point.y)) { setEditPosition(point);  } else setError('Выбери место внутри поля.'); return; }
               if (object) { setEditId(object.id); setEditPosition({ x: object.x ?? object.cell % CITY_COLS, y: object.y ?? Math.floor(object.cell / CITY_COLS) }); setEditScale(object.scale ?? 1); setEditMirrored(object.mirrored ?? false); setEditDirection(object.direction ?? 'side'); }
               else setNotice('Нажми на основание предмета, который хочешь изменить.');
               return;
@@ -155,7 +167,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
             e.currentTarget.setPointerCapture(e.pointerId);
             const cell = pointCell(e.clientX, e.clientY);
             gesture.current = { id: e.pointerId, last: cell, x: e.clientX, scroll: viewport.current!.scrollLeft };
-            if (mode === 'place') { const point = freePoint(e.clientX, e.clientY); setPlacement({ id: crypto.randomUUID(), cell: Math.max(0, Math.min(479, Math.floor(point.y) * CITY_COLS + Math.floor(point.x))), ...point }); return; }
+            if (mode === 'place') { const point = centredPoint(e.clientX, e.clientY, itemId); setPlacement({ id: placement?.id ?? crypto.randomUUID(), cell: Math.max(0, Math.min(479, Math.floor(point.y) * CITY_COLS + Math.floor(point.x))), ...point }); return; }
             if (mode === 'remove' && hitObject(e.clientX, e.clientY)) { setRemoveId(hitObject(e.clientX, e.clientY)!.id); setDraft([]); return; }
             if ((mode === 'build' || mode === 'remove') && cell !== null) { setRemoveId(null); setDraft(old => [...new Set([...old, cell])]); }
           }}
@@ -218,7 +230,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
           })}
           {mode === 'place' && placement && <g pointerEvents="none">
             <rect x={LEFT + placement.x * CELL} y={TOP + placement.y * CELL} width={item.width * CELL} height={item.height * CELL} rx="8" fill={placeError ? '#d85d51' : '#8ed18b'} opacity=".55" stroke={placeError ? '#a43228' : '#347c3b'} strokeWidth="3"/>
-            <foreignObject {...visualBounds(itemId, placement.cell, 1, placement.x, placement.y)} opacity=".7"><CitySprite itemId={itemId}/></foreignObject>
+            <foreignObject {...visualBounds(itemId, placement.cell, editScale, placement.x, placement.y)} opacity=".7"><CitySprite itemId={itemId} mirrored={editMirrored} direction={editDirection}/></foreignObject>
           </g>}
         </svg>
       </div>
@@ -235,22 +247,21 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
       <input aria-label="Положение обзора города" className="city-scroll" type="range" min="0" max="1000" value={Math.round(position * 1000)} onChange={e => {
         const el = viewport.current!; el.scrollLeft = Number(e.target.value) / 1000 * (el.scrollWidth - el.clientWidth);
       }}/>
-      {!shop && mode !== 'pan' && mode !== 'edit' && <div className="city-build-panel">
-        <span>{mode === 'place' ? `${item.name} · ${item.price} баллов` : mode === 'build' ? `${roadSurface === 'asphalt' ? 'Асфальт' : 'Брусчатка'} · ${roadSurface === 'asphalt' ? ASPHALT_PRICE : ROAD_PRICE} баллов за участок` : removal ? cityItem(removal.itemId)!.name : 'Выдели дорогу или нажми на постройку'}</span>
-        <span>{mode === 'place' ? 'Выбери свободное место на поле' : removal ? `Возврат: ${removal.paid} баллов` : changed.length ? `${changed.length} участков · ${mode === 'remove' ? 'Возврат' : 'Цена'}: ${price}` : 'Проведи по полю пальцем или мышью'}</span>
-        <button className="city-button" disabled={busy || (mode === 'place' ? !placement || !!placeError : !changed.length && !removal) || (mode !== 'remove' && price > (world?.available ?? 0))} onClick={() => void commit()}><Hammer size={18}/>{busy ? 'Сохраняем…' : mode === 'place' ? 'Купить и поставить' : mode === 'build' ? 'Построить' : 'Убрать'}</button>
-        <button className="city-button" aria-label="Отменить выделение" disabled={busy || (!draft.length && !placement && !removeId)} onClick={() => { setDraft([]); setPlacement(null); setRemoveId(null); }}><RotateCcw size={18}/></button>
-        {mode !== 'remove' && price > (world?.available ?? 0) && <strong>Не хватает баллов — сократи дорогу или пройди занятие.</strong>}
+      {!shop && (mode === 'build' || mode === 'remove') && <div className="city-build-panel">
+        <span>{mode === 'build' ? `${roadSurface === 'asphalt' ? 'Асфальт' : 'Брусчатка'} · ${roadSurface === 'asphalt' ? ASPHALT_PRICE : ROAD_PRICE} баллов за участок` : removal ? cityItem(removal.itemId)!.name : 'Выдели дорогу или предмет для удаления'}</span>
+        <span>{removal ? `Возврат: ${removal.paid} баллов` : changed.length ? `${changed.length} участков · ${mode === 'remove' ? 'Возврат' : 'Цена'}: ${price}` : 'Проведи по полю пальцем или мышью'}</span>
+        <button className="city-button" disabled={busy || (!changed.length && !removal) || (mode === 'build' && price > (world?.available ?? 0))} onClick={() => void commit()}><Hammer size={18}/>{busy ? 'Сохраняем…' : mode === 'build' ? 'Построить' : 'Убрать'}</button>
+        <button className="city-button" aria-label="Отменить выделение" disabled={busy || (!draft.length && !removeId)} onClick={() => { setDraft([]); setRemoveId(null); }}><RotateCcw size={18}/></button>
       </div>}
-      {mode === 'edit' && <div className="city-build-panel" aria-label="Изменение предмета">
-        {!editing ? <span>Нажми на домик, машину или декор на карте.</span> : <>
-          <strong>{cityItem(editing.itemId)!.name}</strong>
-          <button className="city-button" disabled={busy} aria-pressed={moving} onClick={() => setMoving(value => !value)}>{moving ? 'Нажми на новое место' : 'Переместить'}</button>
-          {cityItem(editing.itemId)!.category === 'transport' && <div className="city-view-buttons" role="group" aria-label="Ракурс машины">{([{id:'side',label:'Вправо'},{id:'front',label:'Спереди'},{id:'back',label:'Сзади'}] as const).map(view => <button className="city-button" key={view.id} disabled={busy} aria-pressed={editDirection === view.id && (view.id !== 'side' || !editMirrored)} onClick={() => { setEditDirection(view.id); setEditMirrored(false); }}>{view.label}</button>)}</div>}
-          <label>Размер: {Math.round(editScale * 100)}% <input aria-label="Размер предмета" type="range" min="50" max="150" step="10" value={Math.round(editScale * 100)} disabled={busy} onChange={e => setEditScale(Number(e.target.value) / 100)}/></label>
+      {(mode === 'edit' || mode === 'place') && <div className="city-build-panel" aria-label="Изменение предмета">
+        {mode === 'edit' && !editing ? <span>Нажми на домик, машину или декор на карте.</span> : <>
+          <strong>{activeItem.name}{mode === 'place' ? ` · ${activeItem.price} баллов` : ''}</strong>
+          <span>Нажимай на новое место до подтверждения — центр предмета будет там.</span>
+          {activeItem.category === 'transport' && <div className="city-view-buttons" role="group" aria-label="Ракурс машины">{([{id:'side',label:'Вправо'},{id:'front',label:'Спереди'},{id:'back',label:'Сзади'}] as const).map(view => <button className="city-button" key={view.id} disabled={busy} aria-pressed={editDirection === view.id && (view.id !== 'side' || !editMirrored)} onClick={() => { setEditDirection(view.id); setEditMirrored(false); }}>{view.label}</button>)}</div>}
+          <label>Размер: {Math.round(editScale * 100)}% <input aria-label="Размер предмета" type="range" min="50" max="150" step="10" value={Math.round(editScale * 100)} disabled={busy} onChange={e => resize(Number(e.target.value) / 100)}/></label>
           <button className="city-button" aria-pressed={editMirrored} disabled={busy} onClick={() => setEditMirrored(value => !value)}><FlipHorizontal2 size={18}/>Отразить</button>
-          <button className="city-button" disabled={busy} onClick={() => void saveAppearance()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
-          <button className="city-button" disabled={busy} onClick={() => setEditId(null)}>Отмена</button>
+          <button className="city-button" disabled={busy || (mode === 'place' && (!placement || !!placeError || activeItem.price > (world?.available ?? 0)))} onClick={() => mode === 'place' ? void commit() : void saveAppearance()}>{busy ? 'Сохраняем…' : mode === 'place' ? 'Купить и поставить' : 'Сохранить'}</button>
+          <button className="city-button" disabled={busy} onClick={() => mode === 'place' ? chooseMode('pan') : setEditId(null)}>Отмена</button>
         </>}
       </div>}
       <nav className="city-toolbar city-materials" aria-label="Строительство города">

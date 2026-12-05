@@ -32,6 +32,10 @@ else
 select price into cost from public.city_catalog() where item_id=item;
 if (r->>'earned')::integer-coalesce((st->>'spent')::integer,0)<cost then raise exception 'Не хватает баллов для покупки.'; end if;
 obj:=jsonb_build_object('id',ident,'itemId',item,'cell',floor(py)::integer*40+floor(px)::integer,'x',px,'y',py,'paid',cost);
+if p_action ? 'scale' and (jsonb_typeof(p_action->'scale') is distinct from 'number' or (p_action->>'scale')::numeric < 0.5 or (p_action->>'scale')::numeric > 1.5) then raise exception 'Некорректный размер.'; end if;
+if p_action ? 'mirrored' and jsonb_typeof(p_action->'mirrored') is distinct from 'boolean' then raise exception 'Некорректное отражение.'; end if;
+if p_action ? 'direction' and coalesce(p_action->>'direction','') not in ('side','front','back') then raise exception 'Неизвестный ракурс.'; end if;
+obj:=obj||jsonb_build_object('scale',coalesce((p_action->>'scale')::numeric,1),'mirrored',coalesce((p_action->>'mirrored')::boolean,false),'direction',coalesce(p_action->>'direction','side'));
 objs:=objs||jsonb_build_array(obj);
 end if;
 else

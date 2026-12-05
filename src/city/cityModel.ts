@@ -49,7 +49,7 @@ export function placementError(city: CityState, itemId: string, cell: number): s
   return cells.some(value => occupied.has(value)) ? 'Это место занято дорогой или другой постройкой.' : '';
 }
 export interface CitySnapshot { city: CityState; available: number }
-export type CityAction = { type: 'build' | 'remove'; cells: number[]; surface?: 'pavers' | 'asphalt' } | { type: 'place'; id: string; itemId: CityItemId; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; direction?: VehicleDirection; scale: number; mirrored: boolean; x?: number; y?: number };
+export type CityAction = { type: 'build' | 'remove'; cells: number[]; surface?: 'pavers' | 'asphalt' } | { type: 'place'; id: string; itemId: CityItemId; scale?: number; mirrored?: boolean; direction?: VehicleDirection; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; direction?: VehicleDirection; scale: number; mirrored: boolean; x?: number; y?: number };
 export function normalizeCity(input: unknown): CityState {
   const roads = (input as Partial<CityState> | null)?.roads;
   const result: CityState = { roads: Array.isArray(roads) ? [...new Set(roads.filter(validCell))].sort((a, b) => a - b) : [] };
@@ -91,6 +91,9 @@ export function applyCityAction(snapshot: CitySnapshot, action: CityAction): Cit
     return { ...snapshot, city: { ...snapshot.city, objects: objects.map(object => object.id === action.id ? { ...object, scale: action.scale, mirrored: action.mirrored, ...(action.direction !== undefined ? { direction: action.direction } : {}), ...(action.x !== undefined ? { x: action.x, y: action.y, cell: Math.floor(action.y!) * CITY_COLS + Math.floor(action.x) } : {}) } : object) } };
   }
   if (action.type === 'place') {
+    if (action.scale !== undefined && (!Number.isFinite(action.scale) || action.scale < .5 || action.scale > 1.5)) throw new Error('Некорректный размер.');
+    if (action.mirrored !== undefined && typeof action.mirrored !== 'boolean') throw new Error('Некорректное отражение.');
+    if (action.direction !== undefined && !['side','front','back'].includes(action.direction)) throw new Error('Неизвестный ракурс.');
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(action.id)) throw new Error('Некорректная покупка.');
     const previous = objects.find(object => object.id === action.id);
     if (previous) {
@@ -102,7 +105,7 @@ export function applyCityAction(snapshot: CitySnapshot, action: CityAction): Cit
     const error = action.x !== undefined || action.y !== undefined ? freePositionError(action.itemId, action.x!, action.y!) : placementError(snapshot.city, action.itemId, action.cell);
     if (error) throw new Error(error);
     if (snapshot.available < item.price) throw new Error('Не хватает баллов для покупки.');
-    return { city: { ...snapshot.city, objects: [...objects, { id: action.id, itemId: item.id, cell: action.cell, paid: item.price, ...(action.x !== undefined ? { x: action.x, y: action.y } : {}) }] }, available: snapshot.available - item.price };
+    return { city: { ...snapshot.city, objects: [...objects, { id: action.id, itemId: item.id, cell: action.cell, paid: item.price, ...(action.scale !== undefined ? { scale: action.scale } : {}), ...(action.mirrored !== undefined ? { mirrored: action.mirrored } : {}), ...(action.direction !== undefined ? { direction: action.direction } : {}), ...(action.x !== undefined ? { x: action.x, y: action.y } : {}) }] }, available: snapshot.available - item.price };
   }
   if (action.type === 'removeObject') {
     const object = objects.find(object => object.id === action.id);

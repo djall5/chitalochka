@@ -142,3 +142,14 @@ test('vehicle views and left reflection survive reload without charging again',(
  }
  assert.throws(()=>applyCityAction(state,{type:'edit',id:'taxi-view',direction:'invalid',mirrored:false,scale:1}));
 });
+
+test('purchase commits the final preview appearance in one charge',()=>{
+ const action={type:'place',id:'preview-car',itemId:'car',cell:82,x:2.4,y:2.7,scale:1.3,mirrored:true,direction:'back'};
+ const state=applyCityAction({city:{roads:[]},available:100},action);
+ assert.equal(state.available,50);
+ assert.equal(state.city.objects[0].scale,1.3);
+ assert.equal(state.city.objects[0].mirrored,true);
+ assert.equal(state.city.objects[0].direction,'back');
+ assert.deepEqual(normalizeCity(state.city),state.city);
+ assert.deepEqual(applyCityAction(state,action),state);
+});
