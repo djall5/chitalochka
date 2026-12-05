@@ -19,7 +19,7 @@ const sets: Record<string, { folder: string; word: string; pieces: Piece[] }> = 
   ] },
   'Г': { folder: 'g', word: 'ГУСЬ', pieces: [
     { id: 'head', name: 'Голова и шея', file: 'head', x: 78, y: 20, width: 20 },
-    { id: 'wing', name: 'Крыло', file: 'wing', x: 87, y: 43, width: 18 },
+    { id: 'wing', name: 'Крыло', file: 'wing', x: 87, y: 43, width: 18, mirrored: true },
     { id: 'foot1', name: 'Лапка', file: 'foot', x: 75, y: 66, width: 12 },
     { id: 'foot2', name: 'Вторая лапка', file: 'foot', x: 89, y: 66, width: 12, mirrored: true },
     { id: 'tail', name: 'Хвост', file: 'tail', x: 82, y: 85, width: 16 },
