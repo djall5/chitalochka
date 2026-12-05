@@ -1,7 +1,12 @@
 export const CITY_COLS = 40;
 export const CITY_ROWS = 12;
 export const ROAD_PRICE = 5;
+export const ASPHALT_PRICE = 8;
 export const CITY_CATALOG = [
+  { id: 'car', name: 'Легковая машина', category: 'transport', price: 50, width: 2, height: 1, color: '#bd6556', badge: '' },
+  { id: 'taxi', name: 'Такси', category: 'transport', price: 60, width: 2, height: 1, color: '#d7b54b', badge: '' },
+  { id: 'bus', name: 'Автобус', category: 'transport', price: 100, width: 3, height: 1, color: '#76b8b2', badge: '' },
+  { id: 'truck', name: 'Грузовичок', category: 'transport', price: 75, width: 3, height: 1, color: '#91b69c', badge: '' },
   { id: 'cottage', name: 'Уютный домик', category: 'homes', price: 60, width: 3, height: 2, color: '#d8794d', badge: '⌂' },
   { id: 'townhouse', name: 'Городской дом', category: 'homes', price: 90, width: 3, height: 2, color: '#8caec5', badge: '⌂' },
   { id: 'library', name: 'Библиотека', category: 'homes', price: 120, width: 4, height: 3, color: '#bd8059', badge: '📖' },
@@ -25,7 +30,7 @@ export const CITY_CATALOG = [
 ] as const;
 export type CityItemId = typeof CITY_CATALOG[number]['id'];
 export interface CityObject { id: string; itemId: CityItemId; cell: number; paid: number; scale?: number; mirrored?: boolean; x?: number; y?: number }
-export interface CityState { roads: number[]; objects?: CityObject[] }
+export interface CityState { roads: number[]; asphalt?: number[]; objects?: CityObject[] }
 export const cityItem = (id: string) => CITY_CATALOG.find(item => item.id === id);
 export function footprint(itemId: string, cell: number): number[] {
   const item = cityItem(itemId);
@@ -43,15 +48,17 @@ export function placementError(city: CityState, itemId: string, cell: number): s
   return cells.some(value => occupied.has(value)) ? 'Это место занято дорогой или другой постройкой.' : '';
 }
 export interface CitySnapshot { city: CityState; available: number }
-export type CityAction = { type: 'build' | 'remove'; cells: number[] } | { type: 'place'; id: string; itemId: CityItemId; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; scale: number; mirrored: boolean; x?: number; y?: number };
+export type CityAction = { type: 'build' | 'remove'; cells: number[]; surface?: 'pavers' | 'asphalt' } | { type: 'place'; id: string; itemId: CityItemId; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; scale: number; mirrored: boolean; x?: number; y?: number };
 export function normalizeCity(input: unknown): CityState {
   const roads = (input as Partial<CityState> | null)?.roads;
   const result: CityState = { roads: Array.isArray(roads) ? [...new Set(roads.filter(validCell))].sort((a, b) => a - b) : [] };
+  const asphalt = (input as Partial<CityState> | null)?.asphalt;
+  if (Array.isArray(asphalt)) result.asphalt = [...new Set(asphalt.filter(cell => validCell(cell) && result.roads.includes(cell)))].sort((a,b) => a-b);
   const objects = (input as Partial<CityState> | null)?.objects;
   if (Array.isArray(objects)) {
     result.objects = [];
     for (const object of objects) {
-      if (!object || typeof object.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(object.id) || !cityItem(object.itemId) || !Number.isSafeInteger(object.paid) || object.paid < 0 || result.objects.some(other => other.id === object.id) || (object.x !== undefined || object.y !== undefined ? freePositionError(object.itemId, object.x!, object.y!) : placementError(result, object.itemId, object.cell))) continue;
+      if (!object || typeof object.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(object.id) || !cityItem(object.itemId) || !Number.isSafeInteger(object.paid) || object.paid < 0 || result.objects.some(other => other.id === object.id) || (object.x !== undefined || object.y !== undefined ? freePositionError(object.itemId, object.x!, object.y!) : !footprint(object.itemId, object.cell).length)) continue;
       result.objects.push({ id: object.id, itemId: object.itemId, cell: object.cell, paid: object.paid, ...(object.x !== undefined ? { x: object.x, y: object.y } : {}), ...(typeof object.scale === 'number' && Number.isFinite(object.scale) && object.scale >= .5 && object.scale <= 1.5 ? { scale: object.scale } : {}), ...(object.mirrored === true ? { mirrored: true } : {}) });
     }
   }
@@ -102,13 +109,12 @@ export function applyCityAction(snapshot: CitySnapshot, action: CityAction): Cit
   }
   if (!['build', 'remove'].includes(action.type) || !Array.isArray(action.cells) || action.cells.length > CITY_COLS * CITY_ROWS || !action.cells.every(validCell)) throw new Error('Некорректный участок дороги.');
   const roads = new Set(snapshot.city.roads);
-  const occupied = new Set(objects.flatMap(object => footprint(object.itemId, object.cell)));
+  const asphalt = new Set(snapshot.city.asphalt || []);
   let cost = 0;
   for (const cell of new Set(action.cells)) {
-    if (action.type === 'build' && occupied.has(cell)) throw new Error('Нельзя строить дорогу через постройку.');
-    if (action.type === 'build' && !roads.has(cell)) { roads.add(cell); cost += ROAD_PRICE; }
-    if (action.type === 'remove' && roads.delete(cell)) cost -= ROAD_PRICE;
+    if (action.type === 'build' && !roads.has(cell)) { roads.add(cell); if (action.surface === 'asphalt') { asphalt.add(cell); cost += ASPHALT_PRICE; } else cost += ROAD_PRICE; }
+    if (action.type === 'remove' && roads.delete(cell)) cost -= asphalt.delete(cell) ? ASPHALT_PRICE : ROAD_PRICE;
   }
   if (cost > snapshot.available) throw new Error('Не хватает баллов. Заработай их на занятиях или сократи дорогу.');
-  return { city: { ...snapshot.city, roads: [...roads].sort((a, b) => a - b) }, available: snapshot.available - cost };
+  return { city: { ...snapshot.city, roads: [...roads].sort((a, b) => a - b), ...(asphalt.size || snapshot.city.asphalt ? { asphalt: [...asphalt].sort((a,b) => a-b) } : {}) }, available: snapshot.available - cost };
 }

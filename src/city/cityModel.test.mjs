@@ -52,11 +52,11 @@ test('buildings use the shared wallet and purchase retries are idempotent', () =
   assert.equal(removed.available, 200);
   assert.deepEqual(applyCityAction(removed, { type: 'removeObject', id: action.id }), removed);
 });
-test('roads, buildings and decor cannot overlap and footprints stay inside the map', () => {
+test('legacy placement keeps footprints inside the map while roads may cross buildings', () => {
   const start = { city: { roads: [8] }, available: 1000 };
   const place = { type: 'place', itemId: 'police', cell: 0, id: 'police-1' };
   const built = applyCityAction(start, place);
-  assert.throws(() => applyCityAction(built, { type: 'build', cells: [41] }));
+  assert.deepEqual(applyCityAction(built, { type: 'build', cells: [41] }).city.roads, [8, 41]);
   for (const cell of [1, 8, 39, 479]) assert.throws(() => applyCityAction(built, { type: 'place', itemId: 'flowers', cell, id: 'flowers-1' }));
   assert.equal(applyCityAction(built, { type: 'place', itemId: 'flowers', cell: 4, id: 'flowers-2' }).available, 855);
 });
@@ -73,7 +73,7 @@ test('appearance edits preserve purchases, wallet and plots across reload', () =
   assert.equal(edited.city.objects[0].paid, 60);
   assert.equal(edited.city.objects[0].cell, 0);
   assert.deepEqual(normalizeCity(edited.city), edited.city);
-  assert.throws(() => applyCityAction(edited, { type: 'build', cells: [0] }));
+  assert.equal(applyCityAction(edited, { type: 'build', cells: [0] }).available, edited.available - 5);
   assert.equal(applyCityAction(edited, { type: 'removeObject', id: 'house' }).available, 200);
   assert.equal(built.city.objects[0].scale, undefined);
 });
@@ -96,4 +96,38 @@ test('free positions retain fractional coordinates through edits and reload', ()
  assert.equal(edited.available,40);
  assert.deepEqual(normalizeCity(edited.city),edited.city);
  assert.throws(()=>applyCityAction(built,{...action,id:'outside',x:39.7}));
+});
+
+test('roads can pass below legacy and free objects and survive reload without losing buildings', () => {
+ let state = applyCityAction({city:{roads:[]},available:300},{type:'place',itemId:'cottage',cell:0,id:'legacy'});
+ state=applyCityAction(state,{type:'place',itemId:'tree',cell:82,x:2.25,y:2.4,id:'free'});
+ const objects=state.city.objects;
+ const built=applyCityAction(state,{type:'build',cells:[0,1,2,41,82,83]});
+ assert.equal(built.available,state.available-30);
+ assert.deepEqual(normalizeCity(built.city).objects,objects);
+ const removed=applyCityAction(built,{type:'remove',cells:[0,1,2,41,82,83]});
+ assert.equal(removed.available,state.available);
+ assert.deepEqual(normalizeCity(removed.city).objects,objects);
+});
+
+test('asphalt and pavers keep distinct prices and refunds after reload', () => {
+ const start={city:{roads:[]},available:100};
+ const pavers=applyCityAction(start,{type:'build',cells:[0]});
+ const action={type:'build',cells:[1,2,2],surface:'asphalt'};
+ const mixed=applyCityAction(pavers,action);
+ assert.equal(mixed.available,79);
+ assert.deepEqual(mixed.city.asphalt,[1,2]);
+ assert.deepEqual(normalizeCity(mixed.city),mixed.city);
+ assert.deepEqual(applyCityAction(mixed,action),mixed);
+ const removed=applyCityAction(mixed,{type:'remove',cells:[0,1,2]});
+ assert.equal(removed.available,100);
+ assert.deepEqual(removed.city.asphalt,[]);
+});
+test('vehicles can be placed freely then edited and refunded', () => {
+ for(const itemId of ['car','taxi','bus','truck']){
+ const built=applyCityAction({city:{roads:[0]},available:200},{type:'place',itemId,id:itemId,cell:0,x:.3,y:.2});
+ const edited=applyCityAction(built,{type:'edit',id:itemId,scale:.5,mirrored:true,x:1.23,y:2.34});
+ assert.deepEqual(normalizeCity(edited.city),edited.city);
+ assert.equal(applyCityAction(edited,{type:'removeObject',id:itemId}).available,200);
+ }
 });

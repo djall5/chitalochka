@@ -4,28 +4,8 @@ begin;
 -- Authoritative prices and occupied cells; browser-supplied prices are never accepted.
 create or replace function public.city_catalog()
 returns table(item_id text, price integer, width integer, height integer)
-language sql immutable set search_path = pg_catalog, pg_temp
-as $$ values
-    ('cottage', 60, 3, 2),
-    ('townhouse', 90, 3, 2),
-    ('library', 120, 4, 3),
-    ('playground', 80, 4, 3),
-    ('police', 130, 4, 3),
-    ('fire', 130, 4, 3),
-    ('school', 150, 5, 3),
-    ('bakery', 90, 3, 2),
-    ('tree', 20, 2, 2),
-    ('birch', 25, 2, 2),
-    ('fir', 25, 2, 2),
-    ('bush', 15, 2, 1),
-    ('lilac', 20, 2, 2),
-    ('berryBush', 25, 2, 1),
-    ('flowerBox', 20, 3, 1),
-    ('roseGarden', 25, 2, 2),
-    ('flowers', 15, 2, 1),
-    ('bench', 15, 2, 1),
-    ('lamp', 20, 1, 1),
-    ('fountain', 70, 3, 3); $$;
+language sql immutable set search_path=pg_catalog,pg_temp
+as $$ values ('car',50,2,1), ('taxi',60,2,1), ('bus',100,3,1), ('truck',75,3,1), ('cottage',60,3,2), ('townhouse',90,3,2), ('library',120,4,3), ('playground',80,4,3), ('police',130,4,3), ('fire',130,4,3), ('school',150,5,3), ('bakery',90,3,2), ('tree',20,2,2), ('birch',25,2,2), ('fir',25,2,2), ('bush',15,2,1), ('lilac',20,2,2), ('berryBush',25,2,1), ('flowerBox',20,3,1), ('roseGarden',25,2,2), ('flowers',15,2,1), ('bench',15,2,1), ('lamp',20,1,1), ('fountain',70,3,3); $$;
 create or replace function public.city_footprint(p_item text, p_cell integer)
 returns integer[] language sql stable set search_path = pg_catalog, pg_temp
 as $$
@@ -105,7 +85,6 @@ begin
     if jsonb_typeof(v_cell) <> 'number' or v_cell::text !~ '^[0-9]{1,3}$' then raise exception 'Некорректный участок.'; end if;
     v_id := v_cell::text::integer;
     if v_id < 0 or v_id >= 480 then raise exception 'Участок за пределами города.'; end if;
-    if p_action->>'type' = 'build' and exists(select 1 from jsonb_array_elements(v_objects) obj where v_id = any(public.city_footprint(obj->>'itemId', (obj->>'cell')::integer))) then raise exception 'Нельзя строить дорогу через постройку.'; end if;
     if p_action->>'type' = 'build' and not v_roads @> jsonb_build_array(v_id) then
       v_roads := v_roads || jsonb_build_array(v_id); v_cost := v_cost + 5;
     elsif p_action->>'type' = 'remove' and v_roads @> jsonb_build_array(v_id) then

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Coins, Hammer, House, Flower2, Route, Hand, Eraser, RotateCcw, Pencil, FlipHorizontal2 } from 'lucide-react';
-import { CITY_COLS, CITY_ROWS, ROAD_PRICE, CityAction, CitySnapshot, applyCityAction, roadLine } from '../city/cityModel';
+import { ArrowLeft, ChevronLeft, ChevronRight, Coins, Hammer, House, Flower2, Route, Hand, Eraser, RotateCcw, Pencil, FlipHorizontal2, ShoppingBag, X } from 'lucide-react';
+import { CITY_COLS, CITY_ROWS, ROAD_PRICE, ASPHALT_PRICE, CityAction, CitySnapshot, applyCityAction, roadLine } from '../city/cityModel';
 import { cityRequest } from '../cloud/cityWorkspace';
 import './CityGame.css';
 import { CitySprite } from './CitySprite';
@@ -21,10 +21,16 @@ function visualBounds(itemId: CityItemId, cell: number, objectScale = 1, freeX?:
 
 export function CityGame({ studentId, studentName, token, onClose, demo = false }: Props) {
   const [world, setWorld] = useState<CitySnapshot | null>(null);
+  useEffect(() => {
+    const closeShop = (event: KeyboardEvent) => { if (event.key === 'Escape') setShop(null); };
+    window.addEventListener('keydown', closeShop);
+    return () => window.removeEventListener('keydown', closeShop);
+  }, []);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('Начни свой город с первой дорожки.');
   const [mode, setMode] = useState<'pan' | 'build' | 'remove' | 'place' | 'edit'>('pan');
-  const [shop, setShop] = useState<'homes' | 'decor' | null>(null);
+  const [shop, setShop] = useState<'all' | 'homes' | 'decor' | 'roads' | 'transport' | null>(null);
+  const [roadSurface, setRoadSurface] = useState<'pavers' | 'asphalt'>('pavers');
   const [itemId, setItemId] = useState<CityItemId>('cottage');
   const [placement, setPlacement] = useState<{ id: string; cell: number; x: number; y: number } | null>(null);
   const [editPosition, setEditPosition] = useState<{x: number; y: number} | null>(null);
@@ -77,15 +83,19 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
   const objectAt = (cell: number) => objects.find(object => footprint(object.itemId, object.cell).includes(cell));
   const existing = new Set(world?.city.roads || []);
   const changed = draft.filter(cell => mode === 'remove' ? existing.has(cell) : !existing.has(cell));
-  const price = mode === 'place' ? item.price : removal ? removal.paid : changed.length * ROAD_PRICE;
+  const price = mode === 'place' ? item.price : removal ? removal.paid : mode === 'remove' ? changed.reduce((sum,cell) => sum + (world?.city.asphalt?.includes(cell) ? ASPHALT_PRICE : ROAD_PRICE),0) : changed.length * (roadSurface === 'asphalt' ? ASPHALT_PRICE : ROAD_PRICE);
   const preview = new Set(existing);
   if (mode === 'build') draft.forEach(cell => preview.add(cell));
-  const roadPath = [...preview].map(cell => {
+  const asphalt = new Set(world?.city.asphalt || []);
+  if (mode === 'build' && roadSurface === 'asphalt') draft.filter(cell => !existing.has(cell)).forEach(cell => asphalt.add(cell));
+  const makeRoadPath = (cells: Set<number>) => [...cells].map(cell => {
     const col = cell % CITY_COLS, row = Math.floor(cell / CITY_COLS);
     const x = LEFT + (col + .5) * CELL, y = TOP + (row + .5) * CELL;
-    return `M${x} ${y}h.01` + (col < CITY_COLS - 1 && preview.has(cell + 1) ? `M${x} ${y}h${CELL}` : '')
-      + (row < CITY_ROWS - 1 && preview.has(cell + CITY_COLS) ? `M${x} ${y}v${CELL}` : '');
+    return `M${x} ${y}h.01` + (col < CITY_COLS - 1 && cells.has(cell + 1) ? `M${x} ${y}h${CELL}` : '')
+      + (row < CITY_ROWS - 1 && cells.has(cell + CITY_COLS) ? `M${x} ${y}v${CELL}` : '');
   }).join(' ');
+  const roadPath = makeRoadPath(new Set([...preview].filter(cell => !asphalt.has(cell))));
+  const asphaltPath = makeRoadPath(new Set([...preview].filter(cell => asphalt.has(cell))));
   const pointCell = (x: number, y: number) => {
     const rect = scene.current!.getBoundingClientRect();
     const col = Math.floor(((x - rect.left) / rect.width * W - LEFT) / CELL);
@@ -118,7 +128,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
     if (!world || saving.current || (mode === 'pan' || mode === 'edit')) return;
     if (mode === 'place' ? !placement || !!placeError : !removal && !changed.length) return;
     saving.current = true; ++revision.current; setBusy(true); setError('');
-    const action: CityAction = mode === 'place' ? { type: 'place', itemId, ...placement! } : removal ? { type: 'removeObject', id: removal.id } : { type: mode, cells: changed };
+    const action: CityAction = mode === 'place' ? { type: 'place', itemId, ...placement! } : removal ? { type: 'removeObject', id: removal.id } : { type: mode, cells: changed, surface: roadSurface };
     try {
       const result = demo ? applyCityAction(world, action) : await cityRequest(studentId, token, action);
       setWorld(result); setDraft([]); setPlacement(null); setRemoveId(null); setNotice(mode === 'place' ? `${item.name} теперь в твоём городе!` : mode === 'build' ? 'Дорога построена! Продолжим?' : 'Убрано, баллы возвращены.');
@@ -160,7 +170,8 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
             current.last = cell;
           }} onPointerUp={() => { gesture.current = null; }} onPointerCancel={() => { gesture.current = null; }} onLostPointerCapture={() => { gesture.current = null; }}>
           <defs>
-            <pattern id="city-pavers" width="64" height="48" patternUnits="userSpaceOnUse">
+            <filter id="city-road-bank" x="-20%" y="-20%" width="140%" height="140%" colorInterpolationFilters="sRGB"><feGaussianBlur stdDeviation="1.1"/></filter>
+            <pattern id="city-pavers" width="64" height="48" patternUnits="userSpaceOnUse" patternTransform="scale(.5)">
               <rect width="64" height="48" fill="#a69a7c"/>
               <g stroke="#8f8870" strokeWidth=".8" strokeLinejoin="round">
                 <path d="M2 2 17 1 20 5 18 14 4 15 1 11Z" fill="#d6c7a7"/>
@@ -180,10 +191,18 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
           </defs>
           {(mode === 'build' || mode === 'remove') && <g stroke="#fff" strokeOpacity=".35" fill="none">{Array.from({ length: CITY_COLS + 1 }, (_, x) => <path key={`x${x}`} d={`M${LEFT + x * CELL} ${TOP}v${CITY_ROWS * CELL}`} />)}{Array.from({ length: CITY_ROWS + 1 }, (_, y) => <path key={`y${y}`} d={`M${LEFT} ${TOP + y * CELL}h${CITY_COLS * CELL}`} />)}</g>}
           <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
-            <path d={roadPath} stroke="#566342" strokeOpacity=".16" strokeWidth="31" transform="translate(0 2)"/>
-            <path d={roadPath} stroke="#9b9875" strokeWidth="28"/>
-            <path d={roadPath} stroke="#c0b38e" strokeWidth="25"/>
-            <path d={roadPath} stroke="url(#city-pavers)" strokeWidth="22"/>
+            <path d={roadPath} stroke="#415233" strokeOpacity=".38" strokeWidth="19" filter="url(#city-road-bank)"/>
+            <path d={roadPath} stroke="#b5bc82" strokeOpacity=".65" strokeWidth="16" transform="translate(0 1)"/>
+            <path d={roadPath} stroke="#686c4c" strokeWidth="15"/>
+            <path d={roadPath} stroke="#938c6c" strokeWidth="13"/>
+            <path d={roadPath} stroke="url(#city-pavers)" strokeWidth="11"/>
+          </g>
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
+            <path d={asphaltPath} stroke="#465140" strokeOpacity=".35" strokeWidth="36" filter="url(#city-road-bank)"/>
+            <path d={asphaltPath} stroke="#b2aa96" strokeWidth="32"/>
+            <path d={asphaltPath} stroke="#596264" strokeWidth="28"/>
+            <path d={asphaltPath} stroke="#707a7b" strokeWidth="25"/>
+            <path d={asphaltPath} stroke="#f4ead2" strokeWidth="1.2" strokeDasharray="7 8"/>
           </g>
           {draft.filter(cell => mode === 'remove' || !existing.has(cell)).map(cell => <rect key={cell}
             x={LEFT + cell % CITY_COLS * CELL + 3} y={TOP + Math.floor(cell / CITY_COLS) * CELL + 3}
@@ -216,7 +235,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
         const el = viewport.current!; el.scrollLeft = Number(e.target.value) / 1000 * (el.scrollWidth - el.clientWidth);
       }}/>
       {!shop && mode !== 'pan' && mode !== 'edit' && <div className="city-build-panel">
-        <span>{mode === 'place' ? `${item.name} · ${item.price} баллов` : mode === 'build' ? `Брусчатка · ${ROAD_PRICE} баллов за участок` : removal ? cityItem(removal.itemId)!.name : 'Выдели дорогу или нажми на постройку'}</span>
+        <span>{mode === 'place' ? `${item.name} · ${item.price} баллов` : mode === 'build' ? `${roadSurface === 'asphalt' ? 'Асфальт' : 'Брусчатка'} · ${roadSurface === 'asphalt' ? ASPHALT_PRICE : ROAD_PRICE} баллов за участок` : removal ? cityItem(removal.itemId)!.name : 'Выдели дорогу или нажми на постройку'}</span>
         <span>{mode === 'place' ? 'Выбери свободное место на поле' : removal ? `Возврат: ${removal.paid} баллов` : changed.length ? `${changed.length} участков · ${mode === 'remove' ? 'Возврат' : 'Цена'}: ${price}` : 'Проведи по полю пальцем или мышью'}</span>
         <button className="city-button" disabled={busy || (mode === 'place' ? !placement || !!placeError : !changed.length && !removal) || (mode !== 'remove' && price > (world?.available ?? 0))} onClick={() => void commit()}><Hammer size={18}/>{busy ? 'Сохраняем…' : mode === 'place' ? 'Купить и поставить' : mode === 'build' ? 'Построить' : 'Убрать'}</button>
         <button className="city-button" aria-label="Отменить выделение" disabled={busy || (!draft.length && !placement && !removeId)} onClick={() => { setDraft([]); setPlacement(null); setRemoveId(null); }}><RotateCcw size={18}/></button>
@@ -232,22 +251,34 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
           <button className="city-button" disabled={busy} onClick={() => setEditId(null)}>Отмена</button>
         </>}
       </div>}
-      {shop && <section className="city-shop" aria-label={shop === 'homes' ? 'Каталог зданий' : 'Каталог декора'}>
-        <div className="city-shop-heading"><strong>{shop === 'homes' ? 'Домики и городские здания' : 'Украшения города'}</strong><button className="city-button" onClick={() => setShop(null)}>Закрыть</button></div>
-        <div className="city-shop-items">{CITY_CATALOG.filter(value => value.category === shop).map(value => <button key={value.id} disabled={busy || !world || value.price > world.available} onClick={() => { chooseMode('place'); setItemId(value.id); setNotice(`${value.name}: нажми на свободный участок, затем подтверди покупку.`); }} aria-label={`${value.name}, ${value.price} баллов`}>
-          <div className="city-shop-art"><CitySprite itemId={value.id}/></div><strong>{value.name}</strong><span>● {value.price} баллов</span><small>{value.width} × {value.height} участка</small>
-        </button>)}</div>
-        <p>Баллы спишутся после выбора места и подтверждения покупки.</p>
-      </section>}
-      <nav className="city-toolbar" aria-label="Строительство города">
+      <nav className="city-toolbar city-materials" aria-label="Строительство города">
         <button aria-pressed={mode === 'pan'} onClick={() => chooseMode('pan')} disabled={busy}><Hand/><span>Обзор</span></button>
-        <button aria-pressed={shop === 'homes'} disabled={busy || !world} onClick={() => { chooseMode('pan'); setShop('homes'); }}><House/><span>Домики</span></button>
+
         <button aria-pressed={mode === 'build'} onClick={() => chooseMode('build')} disabled={busy || !world}><Route/><span>Дороги</span></button>
-        <button aria-pressed={shop === 'decor'} disabled={busy || !world} onClick={() => { chooseMode('pan'); setShop('decor'); }}><Flower2/><span>Декор</span></button>
+        <button className="city-store-trigger" disabled={busy || !world} onClick={() => { chooseMode('pan'); setShop('all'); }}><ShoppingBag/><span>Магазин</span></button>
         <button aria-pressed={mode === 'edit'} disabled={busy || !world} onClick={() => chooseMode('edit')}><Pencil/><span>Изменить</span></button>
         <button aria-pressed={mode === 'remove'} onClick={() => chooseMode('remove')} disabled={busy || !world}><Eraser/><span>Убрать</span></button>
       </nav>
     </footer>
+      {shop && <div className="city-shop-overlay" onPointerDown={event => event.stopPropagation()}>
+        <section className="city-shop" role="dialog" aria-modal="true" aria-label="Магазин города">
+          <div className="city-shop-heading"><div><h2>Магазин города</h2><p>Доступно ⭐ {world?.available ?? '…'}</p></div><button className="city-shop-close" aria-label="Закрыть магазин" onClick={() => setShop(null)}><X size={20}/></button></div>
+          <p className="city-shop-help">Выбери предмет, затем укажи место на карте и подтверди покупку.</p>
+          <div className="city-shop-sections" aria-label="Разделы магазина">
+            {([{id:'all',label:'Все'},{id:'homes',label:'Домики'},{id:'decor',label:'Декор'},{id:'roads',label:'Дороги'},{id:'transport',label:'Транспорт'}] as const).map(section => <button key={section.id} aria-pressed={shop === section.id} onClick={() => setShop(section.id)}>{section.label}</button>)}
+          </div>
+          <div className="city-shop-items">
+            {(shop === 'all' || shop === 'roads') && <article><div className="city-shop-art"><Route size={48}/></div><h3>Брусчатка</h3><p>⭐ {ROAD_PRICE} · за участок</p><button className="city-shop-buy" disabled={busy || !world || world.available < ROAD_PRICE} onClick={() => { setRoadSurface('pavers'); chooseMode('build'); }}>Выбрать</button></article>}
+            {(shop === 'all' || shop === 'roads') && <article><div className="city-shop-art"><div style={{width:100,height:42,background:'#677173',border:'4px solid #b3ad98',borderRadius:8,borderBottomColor:'#8f958a',position:'relative'}}><div style={{position:'absolute',top:'50%',width:'100%',borderTop:'2px dashed #f6e9c7'}}/></div></div><h3>Автомобильная дорога</h3><p>⭐ {ASPHALT_PRICE} · за участок</p><button className="city-shop-buy" disabled={busy || !world || world.available < ASPHALT_PRICE} onClick={() => { setRoadSurface('asphalt'); chooseMode('build'); }}>Выбрать</button></article>}
+            {CITY_CATALOG.filter(value => shop === 'all' || value.category === shop).map(value => <article key={value.id}>
+              <div className="city-shop-art"><CitySprite itemId={value.id}/></div><h3>{value.name}</h3><p>⭐ {value.price}</p>
+              <button className="city-shop-buy" aria-label={`Купить: ${value.name}, ${value.price} баллов`} disabled={busy || !world || value.price > world.available} onClick={() => { chooseMode('place'); setItemId(value.id); setNotice(`${value.name}: выбери место и подтверди покупку.`); }}>Купить</button>
+            </article>)}
+          </div>
+          <p className="city-shop-note">Город и покупки сохраняются для этого ученика.</p>
+        </section>
+      </div>}
+
     {confirmExit && <div className="city-modal" role="dialog" aria-modal="true" aria-label="Выйти без строительства?"><div><h2>Выйти из города?</h2><p>Изменения ещё не сохранены. Баллы не списаны.</p><button className="city-button" onClick={() => setConfirmExit(false)}>Остаться</button><button className="city-button" onClick={onClose}>Выйти</button></div></div>}
   </section>;
 }
