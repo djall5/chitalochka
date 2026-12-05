@@ -24,13 +24,17 @@ export const CITY_CATALOG = [
   { id: 'fountain', name: 'Фонтан', category: 'decor', price: 70, width: 3, height: 3, color: '#7fc3d1', badge: '' },
 ] as const;
 export type CityItemId = typeof CITY_CATALOG[number]['id'];
-export interface CityObject { id: string; itemId: CityItemId; cell: number; paid: number }
+export interface CityObject { id: string; itemId: CityItemId; cell: number; paid: number; scale?: number; mirrored?: boolean; x?: number; y?: number }
 export interface CityState { roads: number[]; objects?: CityObject[] }
 export const cityItem = (id: string) => CITY_CATALOG.find(item => item.id === id);
 export function footprint(itemId: string, cell: number): number[] {
   const item = cityItem(itemId);
   if (!item || !validCell(cell) || cell % CITY_COLS + item.width > CITY_COLS || Math.floor(cell / CITY_COLS) + item.height > CITY_ROWS) return [];
   return Array.from({ length: item.width * item.height }, (_, i) => cell + Math.floor(i / item.width) * CITY_COLS + i % item.width);
+}
+export function freePositionError(itemId: string, x: number, y: number): string {
+  const item = cityItem(itemId);
+  return !item || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x + item.width > CITY_COLS || y + item.height > CITY_ROWS ? 'Предмет должен помещаться на поле.' : '';
 }
 export function placementError(city: CityState, itemId: string, cell: number): string {
   const cells = footprint(itemId, cell);
@@ -39,7 +43,7 @@ export function placementError(city: CityState, itemId: string, cell: number): s
   return cells.some(value => occupied.has(value)) ? 'Это место занято дорогой или другой постройкой.' : '';
 }
 export interface CitySnapshot { city: CityState; available: number }
-export type CityAction = { type: 'build' | 'remove'; cells: number[] } | { type: 'place'; id: string; itemId: CityItemId; cell: number } | { type: 'removeObject'; id: string };
+export type CityAction = { type: 'build' | 'remove'; cells: number[] } | { type: 'place'; id: string; itemId: CityItemId; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; scale: number; mirrored: boolean; x?: number; y?: number };
 export function normalizeCity(input: unknown): CityState {
   const roads = (input as Partial<CityState> | null)?.roads;
   const result: CityState = { roads: Array.isArray(roads) ? [...new Set(roads.filter(validCell))].sort((a, b) => a - b) : [] };
@@ -47,8 +51,8 @@ export function normalizeCity(input: unknown): CityState {
   if (Array.isArray(objects)) {
     result.objects = [];
     for (const object of objects) {
-      if (!object || typeof object.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(object.id) || !cityItem(object.itemId) || !Number.isSafeInteger(object.paid) || object.paid < 0 || result.objects.some(other => other.id === object.id) || placementError(result, object.itemId, object.cell)) continue;
-      result.objects.push({ id: object.id, itemId: object.itemId, cell: object.cell, paid: object.paid });
+      if (!object || typeof object.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(object.id) || !cityItem(object.itemId) || !Number.isSafeInteger(object.paid) || object.paid < 0 || result.objects.some(other => other.id === object.id) || (object.x !== undefined || object.y !== undefined ? freePositionError(object.itemId, object.x!, object.y!) : placementError(result, object.itemId, object.cell))) continue;
+      result.objects.push({ id: object.id, itemId: object.itemId, cell: object.cell, paid: object.paid, ...(object.x !== undefined ? { x: object.x, y: object.y } : {}), ...(typeof object.scale === 'number' && Number.isFinite(object.scale) && object.scale >= .5 && object.scale <= 1.5 ? { scale: object.scale } : {}), ...(object.mirrored === true ? { mirrored: true } : {}) });
     }
   }
   return result;
@@ -70,19 +74,26 @@ export function roadLine(from: number, to: number): number[] {
 }
 export function applyCityAction(snapshot: CitySnapshot, action: CityAction): CitySnapshot {
   const objects = snapshot.city.objects || [];
+  if (action.type === 'edit') {
+    if (!Number.isFinite(action.scale) || action.scale < .5 || action.scale > 1.5 || typeof action.mirrored !== 'boolean') throw new Error('Выбери размер от 50% до 150%.');
+    const target = objects.find(object => object.id === action.id);
+    if (target && (action.x !== undefined || action.y !== undefined) && freePositionError(target.itemId, action.x!, action.y!)) throw new Error('Предмет должен помещаться на поле.');
+    if (!objects.some(object => object.id === action.id)) throw new Error('Предмет уже убран. Обнови город.');
+    return { ...snapshot, city: { ...snapshot.city, objects: objects.map(object => object.id === action.id ? { ...object, scale: action.scale, mirrored: action.mirrored, ...(action.x !== undefined ? { x: action.x, y: action.y, cell: Math.floor(action.y!) * CITY_COLS + Math.floor(action.x) } : {}) } : object) } };
+  }
   if (action.type === 'place') {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(action.id)) throw new Error('Некорректная покупка.');
     const previous = objects.find(object => object.id === action.id);
     if (previous) {
-      if (previous.itemId !== action.itemId || previous.cell !== action.cell) throw new Error('Покупка уже обработана.');
+      if (previous.itemId !== action.itemId || previous.cell !== action.cell || previous.x !== action.x || previous.y !== action.y) throw new Error('Покупка уже обработана.');
       return snapshot;
     }
     const item = cityItem(action.itemId);
     if (!item) throw new Error('Неизвестный предмет.');
-    const error = placementError(snapshot.city, action.itemId, action.cell);
+    const error = action.x !== undefined || action.y !== undefined ? freePositionError(action.itemId, action.x!, action.y!) : placementError(snapshot.city, action.itemId, action.cell);
     if (error) throw new Error(error);
     if (snapshot.available < item.price) throw new Error('Не хватает баллов для покупки.');
-    return { city: { ...snapshot.city, objects: [...objects, { id: action.id, itemId: item.id, cell: action.cell, paid: item.price }] }, available: snapshot.available - item.price };
+    return { city: { ...snapshot.city, objects: [...objects, { id: action.id, itemId: item.id, cell: action.cell, paid: item.price, ...(action.x !== undefined ? { x: action.x, y: action.y } : {}) }] }, available: snapshot.available - item.price };
   }
   if (action.type === 'removeObject') {
     const object = objects.find(object => object.id === action.id);

@@ -65,3 +65,35 @@ test('unknown items and insufficient balance cannot create objects', () => {
   for (const itemId of ['library', 'tree', 'unknown']) assert.throws(() => applyCityAction(start, { type: 'place', itemId, cell: 0, id: 'test' }));
   assert.equal(start.city.objects, undefined);
 });
+
+test('appearance edits preserve purchases, wallet and plots across reload', () => {
+  const built = applyCityAction({ city: { roads: [20] }, available: 200 }, { type: 'place', itemId: 'cottage', cell: 0, id: 'house' });
+  const edited = applyCityAction(built, { type: 'edit', id: 'house', scale: 1.5, mirrored: true });
+  assert.equal(edited.available, built.available);
+  assert.equal(edited.city.objects[0].paid, 60);
+  assert.equal(edited.city.objects[0].cell, 0);
+  assert.deepEqual(normalizeCity(edited.city), edited.city);
+  assert.throws(() => applyCityAction(edited, { type: 'build', cells: [0] }));
+  assert.equal(applyCityAction(edited, { type: 'removeObject', id: 'house' }).available, 200);
+  assert.equal(built.city.objects[0].scale, undefined);
+});
+test('appearance edits reject invalid size, mirror state and missing objects', () => {
+  const built = applyCityAction({ city: { roads: [] }, available: 200 }, { type: 'place', itemId: 'tree', cell: 0, id: 'tree' });
+  for (const scale of [0.49, 1.51, NaN, Infinity, '1']) assert.throws(() => applyCityAction(built, { type: 'edit', id: 'tree', scale, mirrored: false }));
+  assert.throws(() => applyCityAction(built, { type: 'edit', id: 'tree', scale: 1, mirrored: 'true' }));
+  assert.throws(() => applyCityAction(built, { type: 'edit', id: 'missing', scale: 1, mirrored: false }));
+  const restored = applyCityAction(built, { type: 'edit', id: 'tree', scale: .5, mirrored: false });
+  assert.equal(restored.city.objects[0].scale, .5);
+});
+
+test('free positions retain fractional coordinates through edits and reload', () => {
+ const action = {type:'place',itemId:'cottage',id:'free-house',cell:82,x:2.27,y:2.63};
+ const built=applyCityAction({city:{roads:[]},available:100},action);
+ assert.equal(built.city.objects[0].x,2.27);
+ assert.deepEqual(applyCityAction(built,action),built);
+ const edited=applyCityAction(built,{type:'edit',id:'free-house',x:4.38,y:5.19,scale:1.2,mirrored:true});
+ assert.equal(edited.city.objects[0].y,5.19);
+ assert.equal(edited.available,40);
+ assert.deepEqual(normalizeCity(edited.city),edited.city);
+ assert.throws(()=>applyCityAction(built,{...action,id:'outside',x:39.7}));
+});
