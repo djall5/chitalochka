@@ -29,7 +29,8 @@ export const CITY_CATALOG = [
   { id: 'fountain', name: 'Фонтан', category: 'decor', price: 70, width: 3, height: 3, color: '#7fc3d1', badge: '' },
 ] as const;
 export type CityItemId = typeof CITY_CATALOG[number]['id'];
-export interface CityObject { id: string; itemId: CityItemId; cell: number; paid: number; scale?: number; mirrored?: boolean; x?: number; y?: number }
+export type VehicleDirection = 'side' | 'front' | 'back';
+export interface CityObject { id: string; itemId: CityItemId; cell: number; paid: number; direction?: VehicleDirection; scale?: number; mirrored?: boolean; x?: number; y?: number }
 export interface CityState { roads: number[]; asphalt?: number[]; objects?: CityObject[] }
 export const cityItem = (id: string) => CITY_CATALOG.find(item => item.id === id);
 export function footprint(itemId: string, cell: number): number[] {
@@ -48,7 +49,7 @@ export function placementError(city: CityState, itemId: string, cell: number): s
   return cells.some(value => occupied.has(value)) ? 'Это место занято дорогой или другой постройкой.' : '';
 }
 export interface CitySnapshot { city: CityState; available: number }
-export type CityAction = { type: 'build' | 'remove'; cells: number[]; surface?: 'pavers' | 'asphalt' } | { type: 'place'; id: string; itemId: CityItemId; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; scale: number; mirrored: boolean; x?: number; y?: number };
+export type CityAction = { type: 'build' | 'remove'; cells: number[]; surface?: 'pavers' | 'asphalt' } | { type: 'place'; id: string; itemId: CityItemId; cell: number; x?: number; y?: number } | { type: 'removeObject'; id: string } | { type: 'edit'; id: string; direction?: VehicleDirection; scale: number; mirrored: boolean; x?: number; y?: number };
 export function normalizeCity(input: unknown): CityState {
   const roads = (input as Partial<CityState> | null)?.roads;
   const result: CityState = { roads: Array.isArray(roads) ? [...new Set(roads.filter(validCell))].sort((a, b) => a - b) : [] };
@@ -59,7 +60,7 @@ export function normalizeCity(input: unknown): CityState {
     result.objects = [];
     for (const object of objects) {
       if (!object || typeof object.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(object.id) || !cityItem(object.itemId) || !Number.isSafeInteger(object.paid) || object.paid < 0 || result.objects.some(other => other.id === object.id) || (object.x !== undefined || object.y !== undefined ? freePositionError(object.itemId, object.x!, object.y!) : !footprint(object.itemId, object.cell).length)) continue;
-      result.objects.push({ id: object.id, itemId: object.itemId, cell: object.cell, paid: object.paid, ...(object.x !== undefined ? { x: object.x, y: object.y } : {}), ...(typeof object.scale === 'number' && Number.isFinite(object.scale) && object.scale >= .5 && object.scale <= 1.5 ? { scale: object.scale } : {}), ...(object.mirrored === true ? { mirrored: true } : {}) });
+      result.objects.push({ id: object.id, itemId: object.itemId, cell: object.cell, paid: object.paid, ...(['side','front','back'].includes(object.direction ?? '') ? {direction: object.direction} : {}), ...(object.x !== undefined ? { x: object.x, y: object.y } : {}), ...(typeof object.scale === 'number' && Number.isFinite(object.scale) && object.scale >= .5 && object.scale <= 1.5 ? { scale: object.scale } : {}), ...(object.mirrored === true ? { mirrored: true } : {}) });
     }
   }
   return result;
@@ -82,11 +83,12 @@ export function roadLine(from: number, to: number): number[] {
 export function applyCityAction(snapshot: CitySnapshot, action: CityAction): CitySnapshot {
   const objects = snapshot.city.objects || [];
   if (action.type === 'edit') {
+    if (action.direction !== undefined && !['side','front','back'].includes(action.direction)) throw new Error('Неизвестный ракурс машины.');
     if (!Number.isFinite(action.scale) || action.scale < .5 || action.scale > 1.5 || typeof action.mirrored !== 'boolean') throw new Error('Выбери размер от 50% до 150%.');
     const target = objects.find(object => object.id === action.id);
     if (target && (action.x !== undefined || action.y !== undefined) && freePositionError(target.itemId, action.x!, action.y!)) throw new Error('Предмет должен помещаться на поле.');
     if (!objects.some(object => object.id === action.id)) throw new Error('Предмет уже убран. Обнови город.');
-    return { ...snapshot, city: { ...snapshot.city, objects: objects.map(object => object.id === action.id ? { ...object, scale: action.scale, mirrored: action.mirrored, ...(action.x !== undefined ? { x: action.x, y: action.y, cell: Math.floor(action.y!) * CITY_COLS + Math.floor(action.x) } : {}) } : object) } };
+    return { ...snapshot, city: { ...snapshot.city, objects: objects.map(object => object.id === action.id ? { ...object, scale: action.scale, mirrored: action.mirrored, ...(action.direction !== undefined ? { direction: action.direction } : {}), ...(action.x !== undefined ? { x: action.x, y: action.y, cell: Math.floor(action.y!) * CITY_COLS + Math.floor(action.x) } : {}) } : object) } };
   }
   if (action.type === 'place') {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(action.id)) throw new Error('Некорректная покупка.');

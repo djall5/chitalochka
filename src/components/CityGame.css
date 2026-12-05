@@ -24,3 +24,5 @@
 .city-materials{border-radius:16px;padding:8px;gap:6px;box-shadow:0 -2px 10px #55412333;background:#fff5dfeF;flex-wrap:wrap;justify-content:center}.city-materials button{flex-direction:row;width:auto;min-height:40px;padding:8px 12px;font-size:14px;gap:6px;border-radius:12px;background:#eddfc7}.city-materials button svg{width:17px;height:17px}.city-materials .city-store-trigger{background:#e9b95b;color:#634215}.city-materials button[aria-pressed=true]{background:#b48041;color:#fff8e7}
 .city-ground foreignObject{overflow:visible;pointer-events:none}
 @media(max-width:600px){.city-shop-overlay{align-items:flex-end}.city-shop{padding:16px}.city-shop-items{grid-template-columns:repeat(2,minmax(0,1fr))}.city-materials button{flex:none;font-size:13px;padding:8px;min-height:40px}}
+
+.city-view-buttons{display:flex;gap:5px;flex-wrap:wrap}.city-view-buttons button[aria-pressed=true]{background:#b48041;color:#fff8e7}

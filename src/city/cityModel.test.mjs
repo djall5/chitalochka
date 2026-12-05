@@ -131,3 +131,14 @@ test('vehicles can be placed freely then edited and refunded', () => {
  assert.equal(applyCityAction(edited,{type:'removeObject',id:itemId}).available,200);
  }
 });
+
+test('vehicle views and left reflection survive reload without charging again',()=>{
+ let state=applyCityAction({city:{roads:[]},available:100},{type:'place',id:'taxi-view',itemId:'taxi',cell:0,x:.4,y:.6});
+ for(const direction of ['side','front','back']){
+ state=applyCityAction(state,{type:'edit',id:'taxi-view',direction,mirrored:direction==='side',scale:1,x:.4,y:.6});
+ assert.equal(state.available,40);
+ assert.equal(normalizeCity(state.city).objects[0].direction,direction);
+ assert.equal(state.city.objects[0].mirrored,direction==='side');
+ }
+ assert.throws(()=>applyCityAction(state,{type:'edit',id:'taxi-view',direction:'invalid',mirrored:false,scale:1}));
+});

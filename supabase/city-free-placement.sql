@@ -36,6 +36,8 @@ objs:=objs||jsonb_build_array(obj);
 end if;
 else
 obj:=obj||jsonb_build_object('cell',floor(py)::integer*40+floor(px)::integer,'x',px,'y',py,'scale',sc,'mirrored',(p_action->>'mirrored')::boolean);
+if p_action ? 'direction' and coalesce(p_action->>'direction','') not in ('side','front','back') then raise exception 'Неизвестный ракурс машины.'; end if;
+obj:=obj||jsonb_build_object('direction',coalesce(p_action->>'direction',obj->>'direction','side'));
 objs:=jsonb_set(objs,array[idx::text],obj);
 end if;
 st:=st||jsonb_build_object('spent',coalesce((st->>'spent')::integer,0)+cost,'city',coalesce(st->'city','{}'::jsonb)||jsonb_build_object('objects',objs));

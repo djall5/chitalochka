@@ -4,7 +4,7 @@ import { CITY_COLS, CITY_ROWS, ROAD_PRICE, ASPHALT_PRICE, CityAction, CitySnapsh
 import { cityRequest } from '../cloud/cityWorkspace';
 import './CityGame.css';
 import { CitySprite } from './CitySprite';
-import { CITY_CATALOG, CityItemId, cityItem, footprint, placementError, freePositionError } from '../city/cityModel';
+import { CITY_CATALOG, CityItemId, cityItem, footprint, placementError, freePositionError, VehicleDirection } from '../city/cityModel';
 
 type Props = { studentId: string; studentName: string; token: string; onClose: () => void; demo?: boolean };
 const W = 2000, H = 800, TOP = 240, CELL = 40, LEFT = 200;
@@ -37,6 +37,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
   const [moving, setMoving] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [editScale, setEditScale] = useState(1);
+  const [editDirection, setEditDirection] = useState<VehicleDirection>('side');
   const [editMirrored, setEditMirrored] = useState(false);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [draft, setDraft] = useState<number[]>([]);
@@ -118,9 +119,9 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
     if (!world || !editing || saving.current) return;
     saving.current = true; ++revision.current; setBusy(true); setError('');
     try {
-      const action: CityAction = { type: 'edit', id: editing.id, scale: editScale, mirrored: editMirrored, ...(editPosition || {}) };
+      const action: CityAction = { type: 'edit', id: editing.id, scale: editScale, mirrored: editMirrored, direction: editDirection, ...(editPosition || {}) };
       setWorld(demo ? applyCityAction(world, action) : await cityRequest(studentId, token, action));
-      setEditId(null); setNotice('Размер и отражение сохранены.');
+      setEditId(null); setNotice('Настройки предмета сохранены.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Не удалось сохранить предмет.'); }
     finally { saving.current = false; setBusy(false); }
   };
@@ -147,7 +148,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
             if (mode === 'edit') {
               const object = hitObject(e.clientX, e.clientY);
               if (editing && moving) { const point = freePoint(e.clientX, e.clientY); if (!freePositionError(editing.itemId, point.x, point.y)) { setEditPosition(point); setMoving(false); } else setError('Выбери место внутри поля.'); return; }
-              if (object) { setEditId(object.id); setEditPosition({ x: object.x ?? object.cell % CITY_COLS, y: object.y ?? Math.floor(object.cell / CITY_COLS) }); setEditScale(object.scale ?? 1); setEditMirrored(object.mirrored ?? false); }
+              if (object) { setEditId(object.id); setEditPosition({ x: object.x ?? object.cell % CITY_COLS, y: object.y ?? Math.floor(object.cell / CITY_COLS) }); setEditScale(object.scale ?? 1); setEditMirrored(object.mirrored ?? false); setEditDirection(object.direction ?? 'side'); }
               else setNotice('Нажми на основание предмета, который хочешь изменить.');
               return;
             }
@@ -212,7 +213,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
             return <g key={object.id} pointerEvents="none" opacity={removeId === object.id ? .5 : 1}>
               <title>{definition.name}</title>
               {editId === object.id && <rect x={LEFT + (editId === object.id ? editPosition?.x ?? object.x ?? object.cell % CITY_COLS : object.x ?? object.cell % CITY_COLS) * CELL} y={TOP + (editId === object.id ? editPosition?.y ?? object.y ?? Math.floor(object.cell / CITY_COLS) : object.y ?? Math.floor(object.cell / CITY_COLS)) * CELL} width={definition.width * CELL} height={definition.height * CELL} rx="8" fill="#fff4b2" fillOpacity=".25" stroke="#b08a33" strokeWidth="2"/>}
-              <foreignObject {...visualBounds(object.itemId, object.cell, editId === object.id ? editScale : object.scale ?? 1, editId === object.id ? editPosition?.x : object.x, editId === object.id ? editPosition?.y : object.y)}><CitySprite itemId={object.itemId} mirrored={editId === object.id ? editMirrored : object.mirrored}/></foreignObject>
+              <foreignObject {...visualBounds(object.itemId, object.cell, editId === object.id ? editScale : object.scale ?? 1, editId === object.id ? editPosition?.x : object.x, editId === object.id ? editPosition?.y : object.y)}><CitySprite itemId={object.itemId} mirrored={editId === object.id ? editMirrored : object.mirrored} direction={editId === object.id ? editDirection : object.direction}/></foreignObject>
             </g>;
           })}
           {mode === 'place' && placement && <g pointerEvents="none">
@@ -242,9 +243,10 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
         {mode !== 'remove' && price > (world?.available ?? 0) && <strong>Не хватает баллов — сократи дорогу или пройди занятие.</strong>}
       </div>}
       {mode === 'edit' && <div className="city-build-panel" aria-label="Изменение предмета">
-        {!editing ? <span>Нажми на домик или декор на карте.</span> : <>
+        {!editing ? <span>Нажми на домик, машину или декор на карте.</span> : <>
           <strong>{cityItem(editing.itemId)!.name}</strong>
           <button className="city-button" disabled={busy} aria-pressed={moving} onClick={() => setMoving(value => !value)}>{moving ? 'Нажми на новое место' : 'Переместить'}</button>
+          {cityItem(editing.itemId)!.category === 'transport' && <div className="city-view-buttons" role="group" aria-label="Ракурс машины">{([{id:'side',label:'Вправо'},{id:'front',label:'Спереди'},{id:'back',label:'Сзади'}] as const).map(view => <button className="city-button" key={view.id} disabled={busy} aria-pressed={editDirection === view.id && (view.id !== 'side' || !editMirrored)} onClick={() => { setEditDirection(view.id); setEditMirrored(false); }}>{view.label}</button>)}</div>}
           <label>Размер: {Math.round(editScale * 100)}% <input aria-label="Размер предмета" type="range" min="50" max="150" step="10" value={Math.round(editScale * 100)} disabled={busy} onChange={e => setEditScale(Number(e.target.value) / 100)}/></label>
           <button className="city-button" aria-pressed={editMirrored} disabled={busy} onClick={() => setEditMirrored(value => !value)}><FlipHorizontal2 size={18}/>Отразить</button>
           <button className="city-button" disabled={busy} onClick={() => void saveAppearance()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
