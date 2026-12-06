@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ImageOff } from 'lucide-react';
 import { ReadAndChooseTask, Step14Config } from '../../types';
+
+export type ReadChooseSharedState = { taskIndex: number; selectedId: string | null; correct: boolean; completedIds: string[]; revision: number; writer: string };
 
 type Props = {
   config: Step14Config;
@@ -8,17 +10,46 @@ type Props = {
   onNext: () => void;
   isLastGame: boolean;
   onCorrectAnswer: (id: string) => void;
+  inRoom?: boolean;
+  sharedState?: ReadChooseSharedState;
+  onStateChange?: (state: ReadChooseSharedState) => void;
 };
 
 function validTasks(tasks: ReadAndChooseTask[]) {
   return tasks.filter(task => task.plainText.trim() && task.answers.filter(answer => answer.imageDataUrl).length >= 2 && task.answers.some(answer => answer.isCorrect));
 }
 
-export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorrectAnswer }: Props) {
+export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorrectAnswer, inRoom, sharedState, onStateChange }: Props) {
   const tasks = validTasks(config.tasks);
   const [taskIndex, setTaskIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [correct, setCorrect] = useState(false);
+  const stateRef = useRef<ReadChooseSharedState>({ taskIndex: 0, selectedId: null, correct: false, completedIds: [], revision: 0, writer: '' });
+  const writerRef = useRef(crypto.randomUUID());
+  const publishRef = useRef(onStateChange);
+  const scoreRef = useRef(onCorrectAnswer);
+  publishRef.current = onStateChange;
+  scoreRef.current = onCorrectAnswer;
+  const applyState = (state: ReadChooseSharedState, publish = false) => {
+    stateRef.current = state;
+    setTaskIndex(state.taskIndex);
+    setSelectedId(state.selectedId);
+    setCorrect(state.correct);
+    state.completedIds.forEach(id => scoreRef.current(`read-choose-${id}`));
+    if (publish && inRoom) publishRef.current?.(state);
+  };
+
+  useEffect(() => {
+    if (!inRoom || !sharedState || sharedState.revision < stateRef.current.revision || (sharedState.revision === stateRef.current.revision && (sharedState.writer || '') <= stateRef.current.writer)) return;
+    if (sharedState.taskIndex < 0 || sharedState.taskIndex >= tasks.length || !Array.isArray(sharedState.completedIds)) return;
+    applyState(sharedState);
+  }, [sharedState, inRoom]);
+
+  useEffect(() => {
+    if (!inRoom) return;
+    const timer = window.setInterval(() => publishRef.current?.(stateRef.current), 1500);
+    return () => window.clearInterval(timer);
+  }, [inRoom]);
 
   useEffect(() => {
     setTaskIndex(index => Math.min(index, Math.max(0, tasks.length - 1)));
@@ -35,6 +66,12 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
     if (correct) return;
     const answer = answers.find(item => item.id === answerId);
     if (!answer) return;
+    if (inRoom) {
+      const previous = stateRef.current;
+      const completedIds = answer.isCorrect ? [...new Set([...previous.completedIds, task.id])] : previous.completedIds;
+      applyState({ taskIndex, selectedId: answerId, correct: answer.isCorrect, completedIds, revision: previous.revision + 1, writer: writerRef.current }, true);
+      return;
+    }
     setSelectedId(answerId);
     if (answer.isCorrect) {
       setCorrect(true);
@@ -43,13 +80,18 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
   };
   const advance = () => {
     if (taskIndex < tasks.length - 1) {
+      if (inRoom) {
+        const previous = stateRef.current;
+        applyState({ ...previous, taskIndex: taskIndex + 1, selectedId: null, correct: false, revision: previous.revision + 1, writer: writerRef.current }, true);
+        return;
+      }
       setTaskIndex(index => index + 1);
       setSelectedId(null);
       setCorrect(false);
     } else if (!isLastGame) onNext();
   };
 
-  return <section className="mx-auto w-full max-w-4xl text-center">
+  return <section data-room-state="read-choose" className="mx-auto w-full max-w-4xl text-center">
     <p className="text-xs font-black uppercase tracking-[.12em] text-pink-600">Прочитай предложение и выбери подходящую картинку</p>
     <h2 className="mt-2 text-xl font-black text-slate-800 md:text-2xl">{config.title}</h2>
     {config.instruction && <p className="mt-1 text-sm font-semibold text-slate-500">{config.instruction}</p>}

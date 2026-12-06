@@ -16,7 +16,7 @@ import { FillJarSharedState, Step10FillJar } from './components/steps/Step10Fill
 import { Step11SpeedSyllables, type SpeedSyllablesSharedState } from './components/steps/Step11SpeedSyllables';
 import { Step12RocketSyllables } from './components/steps/Step12RocketSyllables';
 import { Step13ReadAndColor } from './components/steps/Step13ReadAndColor';
-import { Step14ReadAndChoose } from './components/steps/Step14ReadAndChoose';
+import { Step14ReadAndChoose, type ReadChooseSharedState } from './components/steps/Step14ReadAndChoose';
 import { Step15MovementWarmup } from './components/steps/Step15MovementWarmup';
 import { Step16SentencePictureMatch } from './components/steps/Step16SentencePictureMatch';
 import { Step17WordSearch } from './components/steps/Step17WordSearch';
@@ -276,6 +276,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       const fallbackControl = Number.isInteger(interaction.controlIndex) ? controls[interaction.controlIndex!] : null;
       const target = fallbackControl || findElementAtPath(surface, interaction.path);
       if (!(target instanceof HTMLElement)) return;
+      if (currentGame?.stepKey === 'step14' && target.closest('[data-room-state="read-choose"]')) return;
       if (currentGame?.stepKey === 'step11') return;
       if (interaction.role === 'student' && currentGame?.stepKey === 'step10') return;
       if (interaction.role === 'student' && currentGame?.stepKey === 'step4' && target instanceof HTMLCanvasElement) return;
@@ -1042,7 +1043,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
             {currentGame?.stepKey === 'step11' && <Step11SpeedSyllables config={activeLesson.step11} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId ? `${collaboration.roomId}:${currentStep}` : undefined} sharedState={sharedGameStates[`${currentStep}:speed-syllables`] as SpeedSyllablesSharedState | undefined} isTeacher={collaboration.role === 'teacher'} onStateChange={state => collaboration.publishGameState(currentStep, 'speed-syllables', state)} />}
             {currentGame?.stepKey === 'step12' && <Step12RocketSyllables config={activeLesson.step12} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step13' && <Step13ReadAndColor config={activeLesson.step13} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
-            {currentGame?.stepKey === 'step14' && <Step14ReadAndChoose config={activeLesson.step14} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
+            {currentGame?.stepKey === 'step14' && <Step14ReadAndChoose config={activeLesson.step14} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} inRoom={Boolean(collaboration.roomId)} sharedState={sharedGameStates[`${currentStep}:read-choose`] as ReadChooseSharedState | undefined} onStateChange={state => collaboration.publishGameState(currentStep, 'read-choose', state)} />}
             {currentGame?.stepKey === 'step15' && <Step15MovementWarmup config={activeLesson.step15} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step16' && <Step16SentencePictureMatch config={activeLesson.step16} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} />}
             {currentGame?.stepKey === 'step18' && <Step18LetterColoring letter={activeLesson.step18.targetLetter || activeLesson.targetLetter} config={activeLesson.step18} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} />}
