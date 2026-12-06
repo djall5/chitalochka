@@ -9,7 +9,7 @@ const spriteCrops: Record<string, Record<string, Crop>> = {
   yo: { face: [10, 30, 530, 480], spine1: [530, 70, 1020, 470], spine2: [1030, 60, 1510, 470], paw1: [80, 530, 450, 950], paw2: [540, 530, 930, 950], apple: [1050, 500, 1510, 980] },
   zh: { head: [20, 40, 500, 520], wing1: [550, 20, 980, 500], wing2: [1060, 20, 1500, 500], leg1: [20, 530, 450, 990], leg2: [510, 530, 960, 990], antenna: [1050, 620, 1500, 870] },
   z: { head: [10, 40, 520, 500], tongue: [570, 90, 1000, 460], spot1: [1020, 90, 1500, 450], spot2: [10, 600, 520, 960], spot3: [520, 600, 1020, 960], spot4: [1000, 600, 1510, 960] },
-  i: { head: [20, 35, 550, 480], foot1: [590, 60, 1020, 470], foot2: [1070, 35, 1520, 480], tail: [15, 520, 520, 970], spine: [520, 580, 1070, 860], throat: [1080, 545, 1515, 945] },
+  i: { head: [20, 35, 550, 480], foot1: [590, 60, 1020, 470], foot2: [590, 60, 1020, 470], tail: [15, 520, 520, 970], spine: [520, 580, 1070, 860], throat: [1080, 545, 1515, 945] },
   short_i: { head: [10, 20, 600, 500], arm1: [600, 20, 1030, 485], arm2: [1070, 20, 1510, 485], foot1: [60, 525, 530, 990], foot2: [500, 525, 1000, 990], scarf: [1010, 510, 1520, 995] },
 };
 function SpritePiece({ folder, crop, mirrored }: { folder: string; crop: Crop; mirrored?: boolean }) {
@@ -84,9 +84,9 @@ const sets: Record<string, { folder: string; word: string; pieces: Piece[] }> = 
   ] },
   'И': { folder: 'i', word: 'ИГУАНА', pieces: [
     { id: 'head', name: 'Голова игуаны', file: 'head', x: 72, y: 18, width: 16 },
-    { id: 'foot1', name: 'Передняя лапка', file: 'foot', x: 89, y: 18, width: 13 },
-    { id: 'foot2', name: 'Задняя лапка', file: 'foot', x: 72, y: 45, width: 13 },
-    { id: 'tail', name: 'Хвост', file: 'tail', x: 89, y: 45, width: 16 },
+    { id: 'foot1', name: 'Лапка', file: 'foot', x: 89, y: 18, width: 16 },
+    { id: 'foot2', name: 'Вторая лапка', file: 'foot', x: 72, y: 45, width: 16 },
+    { id: 'tail', name: 'Хвост', file: 'tail', x: 89, y: 45, width: 20 },
     { id: 'spine', name: 'Гребень', file: 'spine', x: 72, y: 72, width: 16 },
     { id: 'throat', name: 'Складка под горлом', file: 'throat', x: 89, y: 72, width: 13 },
   ] },
@@ -110,7 +110,7 @@ for (const set of Object.values(sets)) {
   const byId = new Map(set.pieces.map(piece => [piece.id, piece]));
   set.pieces = Object.keys(crops).map((id, index) => {
     const piece = byId.get(id)!;
-    return { ...piece, x: index % 2 ? 89 : 72, y: 18 + Math.floor(index / 2) * 27, width: Math.min(piece.width, 16), mirrored: false };
+    return { ...piece, x: index % 2 ? 89 : 72, y: 18 + Math.floor(index / 2) * 27, width: set.folder === 'i' && id === 'tail' ? 20 : Math.min(piece.width, 16), mirrored: false };
   });
 }
 const asset = (folder: string, name: string) => `${import.meta.env.BASE_URL}games/letter-applique/${folder}/${name}.png`;
