@@ -13,7 +13,7 @@ import { Step7TextReading } from './components/steps/Step7TextReading';
 import { Step8BuildHouse } from './components/steps/Step8BuildHouse';
 import { Step9Memory } from './components/steps/Step9Memory';
 import { FillJarSharedState, Step10FillJar } from './components/steps/Step10FillJar';
-import { Step11SpeedSyllables } from './components/steps/Step11SpeedSyllables';
+import { Step11SpeedSyllables, type SpeedSyllablesSharedState } from './components/steps/Step11SpeedSyllables';
 import { Step12RocketSyllables } from './components/steps/Step12RocketSyllables';
 import { Step13ReadAndColor } from './components/steps/Step13ReadAndColor';
 import { Step14ReadAndChoose } from './components/steps/Step14ReadAndChoose';
@@ -276,6 +276,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       const fallbackControl = Number.isInteger(interaction.controlIndex) ? controls[interaction.controlIndex!] : null;
       const target = fallbackControl || findElementAtPath(surface, interaction.path);
       if (!(target instanceof HTMLElement)) return;
+      if (currentGame?.stepKey === 'step11') return;
       if (interaction.role === 'student' && currentGame?.stepKey === 'step10') return;
       if (interaction.role === 'student' && currentGame?.stepKey === 'step4' && target instanceof HTMLCanvasElement) return;
       const control = target.closest<HTMLElement>('button,[role="button"]') || target;
@@ -1038,7 +1039,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
             {currentGame?.stepKey === 'step8' && <Step8BuildHouse config={activeLesson.step8} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step9' && <Step9Memory config={activeLesson.step9} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} />}
             {currentGame?.stepKey === 'step10' && <Step10FillJar config={activeLesson.step10} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} sharedState={sharedGameStates[`${currentStep}:fill-jar`] as FillJarSharedState | undefined} onStateChange={(state, throttle) => collaboration.publishGameState(currentStep, 'fill-jar', state, throttle)} />}
-            {currentGame?.stepKey === 'step11' && <Step11SpeedSyllables config={activeLesson.step11} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
+            {currentGame?.stepKey === 'step11' && <Step11SpeedSyllables config={activeLesson.step11} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId ? `${collaboration.roomId}:${currentStep}` : undefined} sharedState={sharedGameStates[`${currentStep}:speed-syllables`] as SpeedSyllablesSharedState | undefined} isTeacher={collaboration.role === 'teacher'} onStateChange={state => collaboration.publishGameState(currentStep, 'speed-syllables', state)} />}
             {currentGame?.stepKey === 'step12' && <Step12RocketSyllables config={activeLesson.step12} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step13' && <Step13ReadAndColor config={activeLesson.step13} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step14' && <Step14ReadAndChoose config={activeLesson.step14} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
