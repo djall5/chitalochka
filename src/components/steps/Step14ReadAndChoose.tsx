@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ImageOff } from 'lucide-react';
 import { ReadAndChooseTask, Step14Config } from '../../types';
+import { syllabifyRussian } from '../../utils/syllabifyRussian';
+import { ReadingModeToggle } from './ReadingModeToggle';
 
-export type ReadChooseSharedState = { taskIndex: number; selectedId: string | null; correct: boolean; completedIds: string[]; revision: number; writer: string };
+export type ReadChooseSharedState = { taskIndex: number; selectedId: string | null; correct: boolean; completedIds: string[]; revision: number; writer: string; displayMode?: 'plain' | 'syllables' };
 
 type Props = {
   config: Step14Config;
@@ -24,7 +26,8 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
   const [taskIndex, setTaskIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [correct, setCorrect] = useState(false);
-  const stateRef = useRef<ReadChooseSharedState>({ taskIndex: 0, selectedId: null, correct: false, completedIds: [], revision: 0, writer: '' });
+  const [displayMode, setDisplayMode] = useState<'plain' | 'syllables'>(tasks[0]?.displayMode === 'syllables' ? 'syllables' : 'plain');
+  const stateRef = useRef<ReadChooseSharedState>({ taskIndex: 0, selectedId: null, correct: false, completedIds: [], revision: 0, writer: '', displayMode: tasks[0]?.displayMode === 'syllables' ? 'syllables' : 'plain' });
   const writerRef = useRef(crypto.randomUUID());
   const publishRef = useRef(onStateChange);
   const scoreRef = useRef(onCorrectAnswer);
@@ -35,6 +38,7 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
     setTaskIndex(state.taskIndex);
     setSelectedId(state.selectedId);
     setCorrect(state.correct);
+    if (state.displayMode) setDisplayMode(state.displayMode);
     state.completedIds.forEach(id => scoreRef.current(`read-choose-${id}`));
     if (publish && inRoom) publishRef.current?.(state);
   };
@@ -60,7 +64,7 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
   if (!tasks.length) return <div className="w-full rounded-2xl bg-amber-50 p-6 text-center text-sm font-bold text-amber-800">Учитель ещё не подготовил задания для этой игры.<div className="mt-4 flex justify-between"><button onClick={onPrev}>Назад</button><button onClick={onNext}>Дальше</button></div></div>;
 
   const task = tasks[taskIndex];
-  const text = task.displayMode === 'syllables' ? task.syllabifiedText || task.plainText : task.plainText;
+  const text = displayMode === 'syllables' ? task.syllabifiedText || syllabifyRussian(task.plainText) : task.plainText;
   const answers = task.answers.filter(answer => answer.imageDataUrl);
   const choose = (answerId: string) => {
     if (correct) return;
@@ -69,7 +73,7 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
     if (inRoom) {
       const previous = stateRef.current;
       const completedIds = answer.isCorrect ? [...new Set([...previous.completedIds, task.id])] : previous.completedIds;
-      applyState({ taskIndex, selectedId: answerId, correct: answer.isCorrect, completedIds, revision: previous.revision + 1, writer: writerRef.current }, true);
+      applyState({ ...previous, taskIndex, selectedId: answerId, correct: answer.isCorrect, completedIds, revision: previous.revision + 1, writer: writerRef.current }, true);
       return;
     }
     setSelectedId(answerId);
@@ -95,6 +99,11 @@ export function Step14ReadAndChoose({ config, onPrev, onNext, isLastGame, onCorr
     <p className="text-xs font-black uppercase tracking-[.12em] text-pink-600">Прочитай предложение и выбери подходящую картинку</p>
     <h2 className="mt-2 text-xl font-black text-slate-800 md:text-2xl">{config.title}</h2>
     {config.instruction && <p className="mt-1 text-sm font-semibold text-slate-500">{config.instruction}</p>}
+    <ReadingModeToggle mode={displayMode} onChange={mode => {
+      if (!inRoom) { setDisplayMode(mode); return; }
+      const previous = stateRef.current;
+      applyState({ ...previous, displayMode: mode, revision: previous.revision + 1, writer: writerRef.current }, true);
+    }} />
     <p className="mt-4 text-xs font-black text-violet-600">Задание {taskIndex + 1} из {tasks.length}</p>
     <div className="mx-auto mt-2 max-w-3xl rounded-2xl border-2 border-slate-200 bg-white px-5 py-4 shadow-sm md:px-8">
       <p className="text-xl font-black leading-relaxed text-slate-900 md:text-2xl">{text}</p>

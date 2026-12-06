@@ -3,6 +3,7 @@ import { Step6Config } from '../../types';
 import { playChime } from '../../utils/phonetics';
 import { syllabifyRussian } from '../../utils/syllabifyRussian';
 import { RotateCcw, ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
+import { ReadingModeToggle } from './ReadingModeToggle';
 
 interface Props {
   config: Step6Config;
@@ -14,6 +15,7 @@ interface Props {
 export const Step6ReadingCards: React.FC<Props> = ({ config, onPrev, onNext, onCorrectAnswer }) => {
   const [readCardIds, setReadCardIds] = useState<string[]>([]);
   const [lastReadWord, setLastReadWord] = useState<string | null>(null);
+  const [displayMode, setDisplayMode] = useState<'plain' | 'syllables'>(config.displayMode === 'whole' ? 'plain' : 'syllables');
 
   const handleCardClick = (id: string, _speakWord: string, displayWord: string) => {
     if (!readCardIds.includes(id)) {
@@ -31,7 +33,6 @@ export const Step6ReadingCards: React.FC<Props> = ({ config, onPrev, onNext, onC
 
   const totalCards = config.cards.length;
   const readCount = readCardIds.length;
-  const displayMode = config.displayMode || 'syllables';
 
   const displayCardWord = (card: Step6Config['cards'][number]) => {
     const source = (card.displayWord || card.speakWord || '').replace(/[\-‑]/g, '');
@@ -47,6 +48,7 @@ export const Step6ReadingCards: React.FC<Props> = ({ config, onPrev, onNext, onC
       <p className="text-xs md:text-sm text-slate-600 mb-3 text-center">
         {config.instruction}
       </p>
+      <ReadingModeToggle mode={displayMode} onChange={setDisplayMode} />
 
       {/* Progress */}
       <div className="w-full flex items-center justify-between bg-pink-50 px-3.5 py-1.5 rounded-xl border border-pink-200 text-xs font-bold text-pink-800 mb-3">

@@ -2,6 +2,8 @@ import { ArrowLeft, ArrowRight, Check, Link2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Step16Config } from '../../types';
 import { createSeededRandom } from '../../utils/seededRandom';
+import { syllabifyRussian } from '../../utils/syllabifyRussian';
+import { ReadingModeToggle } from './ReadingModeToggle';
 
 type Props = {
   config: Step16Config;
@@ -33,6 +35,7 @@ export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame,
   const [selectedPictureId, setSelectedPictureId] = useState<string | null>(null);
   const [matchedIds, setMatchedIds] = useState<string[]>([]);
   const [wrongIds, setWrongIds] = useState<string[]>([]);
+  const [displayMode, setDisplayMode] = useState<'plain' | 'syllables'>(config.displayMode === 'syllables' ? 'syllables' : 'plain');
   const boardRef = useRef<HTMLDivElement>(null);
   const sentenceRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pictureRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -97,6 +100,7 @@ export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame,
     <p className="text-xs font-black uppercase tracking-[.12em] text-pink-600">Прочитай и соедини</p>
     <h2 className="mt-2 text-xl font-black text-slate-800 md:text-2xl">{config.title}</h2>
     {config.instruction && <p className="mt-1 text-sm font-semibold text-slate-500">{config.instruction}</p>}
+    <ReadingModeToggle mode={displayMode} onChange={setDisplayMode} />
     <p className="mt-3 text-xs font-black text-violet-600">Соединено: {matchedIds.length} из {pairs.length}</p>
     <div ref={boardRef} className="relative mt-4 grid gap-8 md:grid-cols-2 md:gap-16">
       <svg className="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible" aria-hidden="true">
@@ -107,7 +111,7 @@ export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame,
           const matched = matchedIds.includes(pair.id);
           const wrong = wrongIds.includes(pair.id);
           const selected = selectedSentenceId === pair.id;
-          const text = config.displayMode === 'syllables' ? pair.syllabifiedText || pair.plainText : pair.plainText;
+          const text = displayMode === 'syllables' ? pair.syllabifiedText || syllabifyRussian(pair.plainText) : pair.plainText;
           return <button key={pair.id} ref={node => { sentenceRefs.current[pair.id] = node; }} type="button" onClick={() => selectSentence(pair.id)} disabled={matched} className={`min-h-20 w-full rounded-2xl border-2 p-3 text-left text-base font-black leading-relaxed shadow-sm transition md:text-lg ${matched ? 'border-emerald-400 bg-emerald-50 text-emerald-800' : wrong ? 'border-rose-400 bg-rose-50 text-rose-700' : selected ? 'border-pink-500 bg-pink-50 ring-4 ring-pink-100' : 'border-slate-200 bg-white text-slate-800 hover:border-pink-300 hover:bg-pink-50'}`}><span className="mr-2 text-xs text-slate-400">{index + 1}.</span>{text}{matched && <Check className="float-right mt-1 h-5 w-5" />}</button>;
         })}
       </div>

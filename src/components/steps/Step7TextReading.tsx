@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Type } from 'lucide-react';
 import { Step7Config } from '../../types';
+import { syllabifyRussian } from '../../utils/syllabifyRussian';
 
 type Props = { config: Step7Config; onPrev: () => void; onNext: () => void; onCorrectAnswer?: (answerId: string) => void };
 
@@ -11,7 +12,7 @@ export function Step7TextReading({ config, onPrev, onNext, onCorrectAnswer }: Pr
   const pages = config.pages.length ? config.pages : [{ id: 'reading-page-fallback', imageDataUrl: '', plainText: '', syllabifiedText: '' }];
   const page = pages[Math.min(currentPageIndex, pages.length - 1)];
   const isRead = readPageIds.includes(page.id);
-  const displayedText = mode === 'syllables' ? page.syllabifiedText || page.plainText : page.plainText || page.syllabifiedText;
+  const displayedText = mode === 'syllables' ? page.syllabifiedText || syllabifyRussian(page.plainText) : page.plainText || page.syllabifiedText;
   const wholeWordText = displayedText.replace(/-/g, '‑');
 
   const markRead = () => {
