@@ -1,5 +1,6 @@
 import { PointerEvent, useEffect, useRef, useState } from 'react';
 import { LessonData } from '../../types';
+import { newLetterArt } from './newLetterArt';
 
 type Piece = { id: string; name: string; file: string; x: number; y: number; width: number; mirrored?: boolean };
 type Crop = readonly [number, number, number, number];
@@ -12,11 +13,11 @@ const spriteCrops: Record<string, Record<string, Crop>> = {
   i: { head: [20, 35, 550, 480], foot1: [590, 60, 1020, 470], foot2: [590, 60, 1020, 470], tail: [15, 520, 520, 970], spine: [520, 580, 1070, 860], throat: [1080, 545, 1515, 945] },
   short_i: { head: [10, 20, 600, 500], arm1: [600, 20, 1030, 485], arm2: [1070, 20, 1510, 485], foot1: [60, 525, 530, 990], foot2: [500, 525, 1000, 990], scarf: [1010, 510, 1520, 995] },
 };
-function SpritePiece({ folder, crop, mirrored }: { folder: string; crop: Crop; mirrored?: boolean }) {
+function SpritePiece({ folder, crop, mirrored, fitHeight }: { folder: string; crop: Crop; mirrored?: boolean; fitHeight?: boolean }) {
   const [left, top, right, bottom] = crop;
   const width = right - left;
   const height = bottom - top;
-  return <span className="relative block w-full overflow-hidden" style={{ aspectRatio: `${width} / ${height}`, transform: mirrored ? 'scaleX(-1)' : undefined }}>
+  return <span className="relative block overflow-hidden" style={{ aspectRatio: `${width} / ${height}`, width: fitHeight ? 'auto' : '100%', height: fitHeight ? '100%' : undefined, maxWidth: '100%', transform: mirrored ? 'scaleX(-1)' : undefined }}>
     <img draggable={false} src={asset(folder, 'sprites')} alt="" className="absolute max-w-none" style={{ width: `${1536 / width * 100}%`, left: `${-left / width * 100}%`, top: `${-top / height * 100}%` }} />
   </span>;
 }
@@ -113,6 +114,13 @@ for (const set of Object.values(sets)) {
     return { ...piece, x: index % 2 ? 89 : 72, y: 18 + Math.floor(index / 2) * 27, width: set.folder === 'i' && id === 'tail' ? 20 : Math.min(piece.width, 16), mirrored: false };
   });
 }
+for (const [letter, art] of Object.entries(newLetterArt)) {
+  spriteCrops[art.folder] = Object.fromEntries(art.pieces.map(piece => [piece.id, piece.crop]));
+  sets[letter] = { folder: art.folder, word: art.word, pieces: art.pieces.map((part, index) => {
+    const aspect = (part.crop[2] - part.crop[0]) / (part.crop[3] - part.crop[1]);
+    return { id: part.id, name: part.name, file: 'sprites', x: index % 2 ? 88 : 72, y: art.pieces.length > 6 ? 13 + Math.floor(index / 2) * 24 : 18 + Math.floor(index / 2) * 29, width: Math.max(7, Math.min(16, aspect * 13)) };
+  }) };
+}
 const asset = (folder: string, name: string) => `${import.meta.env.BASE_URL}games/letter-applique/${folder}/${name}.png`;
 type Props = { letter?: string; config: LessonData['step18']; onPrev: () => void; onNext: () => void; isLastGame?: boolean };
 export function Step18LetterColoring(props: Props) {
@@ -159,8 +167,8 @@ function LetterApplique({ config, onPrev, onNext, isLastGame, letter }: Props & 
   return <section className="mx-auto w-full max-w-5xl">
     <h2 className="text-center text-2xl font-black text-purple-800">{title}</h2>
     <p className="my-3 text-center text-base text-slate-600">{instruction}</p>
-    <div ref={board} className="relative w-full overflow-hidden rounded-3xl border border-green-200 bg-gradient-to-br from-green-50 to-amber-50" style={{ aspectRatio: '3 / 2', backgroundImage: `url(${asset(current.folder, 'background')})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      <button type="button" onClick={() => speak(letter)} aria-label={`Послушать букву ${letter}`} className="absolute left-[13%] top-[14%] h-[72%] w-[48%]"><img src={asset(current.folder, 'letter')} draggable={false} alt={`Буква ${letter} — ${current.word}`} className="h-full w-full object-contain" /></button>
+    <div ref={board} className="relative w-full overflow-hidden rounded-3xl border border-green-200 bg-gradient-to-br from-green-50 to-amber-50" style={{ aspectRatio: '3 / 2', backgroundImage: `url(${newLetterArt[letter] ? `${import.meta.env.BASE_URL}games/letter-applique/shared-background.png` : asset(current.folder, 'background')})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+      <button type="button" onClick={() => speak(letter)} aria-label={`Послушать букву ${letter}`} className="absolute left-[7%] top-[11%] flex h-[78%] w-[56%] items-center justify-center">{newLetterArt[letter] ? <SpritePiece folder={current.folder} crop={newLetterArt[letter].letterCrop} fitHeight /> : <img src={asset(current.folder, 'letter')} draggable={false} alt={`Буква ${letter} — ${current.word}`} className="h-full w-full object-contain" />}</button>
       <div className="pointer-events-none absolute right-[3%] top-[4%] h-[92%] w-[32%] rounded-3xl border border-green-200 bg-white/55" />
       {pieces.map(piece => <button key={piece.id} type="button" aria-label={piece.name} aria-pressed={selected === piece.id} onPointerDown={e => start(e, piece)} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }} onKeyDown={e => { if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return; e.preventDefault(); const boardRect = board.current!.getBoundingClientRect(); const itemRect = e.currentTarget.getBoundingClientRect(); const halfW = itemRect.width / boardRect.width * 50; const halfH = itemRect.height / boardRect.height * 50; setSelected(piece.id); setHistory(h => [...h.slice(-29), pieces]); setPieces(list => list.map(p => p.id === piece.id ? { ...p, x: Math.max(halfW, Math.min(100 - halfW, p.x + (e.key === 'ArrowRight' ? 2 : e.key === 'ArrowLeft' ? -2 : 0))), y: Math.max(halfH, Math.min(100 - halfH, p.y + (e.key === 'ArrowDown' ? 2 : e.key === 'ArrowUp' ? -2 : 0))) } : p)); }} className={`absolute touch-none cursor-grab active:cursor-grabbing ${selected === piece.id ? 'drop-shadow-[0_0_4px_#7c3aed]' : ''}`} style={{ left: `${piece.x}%`, top: `${piece.y}%`, width: `${piece.width}%`, transform: `translate(-50%, -50%)` }}>{spriteCrops[current.folder]?.[piece.id] ? <SpritePiece folder={current.folder} crop={spriteCrops[current.folder][piece.id]} mirrored={piece.mirrored} /> : <img draggable={false} src={asset(current.folder, piece.file)} alt="" className="w-full" style={{ transform: piece.mirrored ? 'scaleX(-1)' : undefined }} />}</button>)}
     </div>
