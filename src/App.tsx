@@ -34,7 +34,8 @@ import { LessonRoomSession, createLessonRoomSession, loadLessonRoomSession, save
 import { StudentPortalDashboard } from './components/StudentPortalDashboard';
 import { DesertGame } from './components/DesertGame';
 import { CityGame } from './components/CityGame';
-import { TeacherWhiteboard, type BoardItem } from './components/TeacherWhiteboard';
+import { TeacherWhiteboard, type BoardItem, type BoardPoint } from './components/TeacherWhiteboard';
+import { ReadingCover, type ReadingCoverRect } from './components/ReadingCover';
 import { applyDesertAction, blankDesert, DesertAction, DesertState, desertBalance } from './desert/desertModel';
 
 const ACTIVE_LESSON_KEY = 'literacy_game_lesson_v2';
@@ -237,6 +238,10 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   const [sharedGameStates, setSharedGameStates] = useState<Record<string, unknown>>({});
   const [boardOpen, setBoardOpen] = useState(false);
   const [boardItems, setBoardItems] = useState<BoardItem[]>([]);
+  const [boardRemotePointer, setBoardRemotePointer] = useState<BoardPoint | null>(null);
+  const [readingCover, setReadingCover] = useState<ReadingCoverRect | null>(null);
+  const readingCoverRef = useRef<ReadingCoverRect | null>(null);
+  const boardPointerTimerRef = useRef<number | null>(null);
   const boardRef = useRef<{ open: boolean; items: BoardItem[] }>({ open: false, items: [] });
   const boardChunksRef = useRef<{ id: string; parts: string[]; total: number; epoch: string; revision: number } | null>(null);
   const boardEpochRef = useRef(crypto.randomUUID());
@@ -297,6 +302,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       const fallbackControl = Number.isInteger(interaction.controlIndex) ? controls[interaction.controlIndex!] : null;
       const target = fallbackControl || findElementAtPath(surface, interaction.path);
       if (!(target instanceof HTMLElement)) return;
+      if (target.closest('[data-reading-cover]')) return;
       if (currentGame?.stepKey === 'step14' && target.closest('[data-room-state="read-choose"]')) return;
       if (currentGame?.stepKey === 'step11') return;
       if (interaction.role === 'student' && currentGame?.stepKey === 'step10') return;
@@ -319,6 +325,22 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       if (isUp) control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY, button: interaction.button }));
     },
     onGameState: update => {
+      if (update.game === 'reading-cover' && update.role === 'teacher' && collaboration.role === 'student') {
+        const next = update.state as ReadingCoverRect | null;
+        if (next === null || (next && Number.isFinite(next.x) && Number.isFinite(next.y) && Number.isFinite(next.width) && Number.isFinite(next.height) && next.x >= 0 && next.y >= 0 && next.width > 0 && next.height > 0 && next.x + next.width <= 1.001 && next.y + next.height <= 1.001)) {
+          readingCoverRef.current = next; setReadingCover(next);
+        }
+        return;
+      }
+      if (update.game === 'whiteboard-pointer' && update.role !== collaboration.role) {
+        const point = update.state as BoardPoint | null;
+        if (boardPointerTimerRef.current !== null) window.clearTimeout(boardPointerTimerRef.current);
+        if (point && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= 1000 && point.y >= 0 && point.y <= 600 && boardRef.current.open) {
+          setBoardRemotePointer(point);
+          boardPointerTimerRef.current = window.setTimeout(() => setBoardRemotePointer(null), 8000);
+        } else setBoardRemotePointer(null);
+        return;
+      }
       if (update.game === 'whiteboard-patch' && update.role === 'student' && collaboration.role === 'teacher' && boardRef.current.open) {
         const patch = update.state as BoardPatch;
         if (typeof patch?.id !== 'string' || !Array.isArray(patch.upserts) || !Array.isArray(patch.deletes)) return;
@@ -340,7 +362,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
         pending.parts[part.index] = part.text;
         if (pending.parts.every(Boolean)) {
           try {
-            const snapshot = JSON.parse(pending.parts.join('')) as { open: boolean; items: BoardItem[]; epoch: string; acknowledged: string[] };
+            const snapshot = JSON.parse(pending.parts.join('')) as { open: boolean; items: BoardItem[]; epoch: string; acknowledged: string[]; cover?: ReadingCoverRect | null };
             if (typeof snapshot.open === 'boolean' && Array.isArray(snapshot.items) && typeof snapshot.epoch === 'string' && Array.isArray(snapshot.acknowledged)) {
               if (boardSeenEpochRef.current && boardSeenEpochRef.current !== snapshot.epoch) boardPendingRef.current = [];
               boardSeenEpochRef.current = snapshot.epoch;
@@ -348,6 +370,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
               boardPendingRef.current = boardPendingRef.current.filter(patch => !snapshot.acknowledged.includes(patch.id));
               const items = boardPendingRef.current.reduce(mergeBoardPatch, snapshot.items);
               boardRef.current = { open: snapshot.open, items }; setBoardOpen(snapshot.open); setBoardItems(items);
+              if (snapshot.cover === null || (snapshot.cover && Number.isFinite(snapshot.cover.x) && Number.isFinite(snapshot.cover.y) && Number.isFinite(snapshot.cover.width) && Number.isFinite(snapshot.cover.height))) { readingCoverRef.current = snapshot.cover; setReadingCover(snapshot.cover); }
             }
           } catch { /* Ignore incomplete or invalid snapshots. */ }
           boardChunksRef.current = null;
@@ -375,7 +398,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
 
   publishBoardRef.current = () => {
     if (collaboration.role !== 'teacher' || !collaboration.roomId) return;
-    const text = JSON.stringify({ ...boardRef.current, epoch: boardEpochRef.current, acknowledged: boardAcknowledgedRef.current });
+    const text = JSON.stringify({ ...boardRef.current, epoch: boardEpochRef.current, acknowledged: boardAcknowledgedRef.current, cover: readingCoverRef.current });
     const total = Math.max(1, Math.ceil(text.length / 16000));
     if (total > 100) { showToast('Доска слишком большая для передачи. Очистите часть рисунков.'); return; }
     const id = crypto.randomUUID();
@@ -400,7 +423,11 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
     boardRef.current = { open: false, items: [] };
     setBoardOpen(false);
     setBoardItems([]);
+    setBoardRemotePointer(null);
+    readingCoverRef.current = null;
+    setReadingCover(null);
   }, [screen]);
+  useEffect(() => () => { if (boardPointerTimerRef.current !== null) window.clearTimeout(boardPointerTimerRef.current); }, []);
 
   const changeBoard = (items: BoardItem[]) => {
     const previous = boardRef.current.items;
@@ -417,7 +444,13 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   const toggleBoard = (open: boolean) => {
     boardRef.current = { ...boardRef.current, open };
     setBoardOpen(open);
+    if (!open) { setBoardRemotePointer(null); collaboration.publishGameState(-2, 'whiteboard-pointer', null); }
     publishBoardRef.current();
+  };
+  const changeReadingCover = (next: ReadingCoverRect | null, final = true) => {
+    readingCoverRef.current = next;
+    setReadingCover(next);
+    if (collaboration.role === 'teacher') collaboration.publishGameState(-2, 'reading-cover', next, !final);
   };
 
   const order = lessonGameOrder(lesson);
@@ -631,6 +664,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
     };
     const publishInteraction = (event: PointerEvent, type: RoomInteraction['type']) => {
       if (!event.isTrusted || !(event.target instanceof Element)) return;
+      if (event.target.closest('[data-reading-cover]')) return;
       const bounds = surface.getBoundingClientRect();
       const path = getElementPath(surface, event.target);
       if (!path) return;
@@ -1123,6 +1157,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
         {screen === 'builder' && <LessonBuilder key={lesson.id} initialLesson={lesson} games={games} student={activeStudent} isEditing={builderEditing} onBack={() => setScreen('library')} onSave={handleSaveBuiltLesson} onPreview={handlePreviewBuiltLesson} />}
         {screen === 'edit' && <LessonEditor lesson={lesson} onSave={handleSaveLesson} onClose={() => setScreen('play')} activeStepTab={editorStartTab} />}
         {(screen === 'play' || screen === 'preview') && <div ref={lessonSurfaceRef} data-lesson-paused={boardOpen || undefined} className={`w-full ${currentGame?.stepKey === 'step18' ? 'max-w-[1100px]' : 'max-w-[650px]'} bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-pink-200 p-4 md:p-7 relative text-center`}>
+          {readingCover && <ReadingCover rect={readingCover} surfaceRef={lessonSurfaceRef} editable={roomSession?.role !== 'student'} onChange={(rect, final) => changeReadingCover(rect, final)} />}
           {collaboration.remoteCursors.filter(cursor => cursor.x >= 0 && cursor.x <= 1 && cursor.y >= 0 && cursor.y <= 1).map(cursor => <div key={cursor.id} className={`pointer-events-none absolute z-[60] transition-[left,top] duration-75 ${cursor.role === 'teacher' ? 'text-violet-700' : 'text-emerald-700'}`} style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}>
             {cursor.role === 'teacher'
               ? <svg aria-label="Указка учителя" viewBox="0 0 28 42" className="block h-10 w-7 drop-shadow-md" style={{ transform: 'translate(-2px, -2px)' }}>
@@ -1161,7 +1196,11 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       </main>
 
       {showCompletion && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-sm rounded-3xl border-4 border-pink-200 bg-white p-7 text-center shadow-2xl"><div className="text-5xl">🏆</div><h2 className="mt-3 text-2xl font-black text-pink-600">Урок завершён!</h2><p className="mt-2 text-sm font-semibold text-slate-600">{displayStudentName} заработал(а) <strong className="text-amber-600">{score} баллов</strong>.</p><button disabled={desertLoading} onClick={() => void openDesert()} className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{desertLoading ? 'Открываем…' : '🌍 Перейти в пустыню'}</button><button onClick={() => { setShowCompletion(false); void collaboration.leave(); setScreen(studentPortalToken ? 'student-portal' : 'library'); }} className="mt-2 w-full rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-black text-slate-600">Завершить и выйти</button></div></div>}
-      {screen === 'play' && boardOpen && <TeacherWhiteboard items={boardItems} onChange={changeBoard} onClose={roomSession?.role === 'student' ? undefined : () => toggleBoard(false)} />}
+      {screen === 'play' && !studentPortalToken && roomSession?.role !== 'student' && <aside aria-label="Инструменты урока" className="fixed right-1 top-1/2 z-40 flex -translate-y-1/2 flex-col gap-2 rounded-2xl border border-violet-200 bg-white/95 p-1.5 shadow-lg">
+        <button type="button" aria-label="Открыть доску" title="Открыть доску" onClick={() => toggleBoard(true)} className="grid h-10 w-10 place-items-center rounded-xl bg-violet-100 text-lg text-violet-800">▦</button>
+        <button type="button" aria-label={readingCover ? 'Убрать шторку' : 'Добавить шторку'} title={readingCover ? 'Убрать шторку' : 'Прикрыть слова'} aria-pressed={Boolean(readingCover)} onClick={() => changeReadingCover(readingCover ? null : { x: 0.2, y: 0.35, width: 0.5, height: 0.13 })} className={`grid h-10 w-10 place-items-center rounded-xl text-xl ${readingCover ? 'bg-violet-600 text-white' : 'bg-violet-100 text-violet-800'}`}>▰</button>
+      </aside>}
+      {screen === 'play' && boardOpen && <TeacherWhiteboard items={boardItems} onChange={changeBoard} remotePointer={boardRemotePointer} onPointerChange={point => collaboration.publishGameState(-2, 'whiteboard-pointer', point)} onClose={roomSession?.role === 'student' ? undefined : () => toggleBoard(false)} />}
       {screen === 'city' && activeStudent && <CityGame key={activeStudent.id} studentId={activeStudent.id} studentName={activeStudent.name} token={studentPortalToken} onClose={closeCity} />}
       {screen === 'desert' && desertSnapshot && <DesertGame studentName={displayStudentName} earned={desertSnapshot.earned} desert={desertSnapshot.desert} character={activeStudent?.character || roomCharacter} onAction={performDesertAction} onRefresh={collaboration.role === 'student' && !studentPortalToken ? undefined : refreshDesertWorld} onClose={closeDesert} />}
 
