@@ -16,6 +16,7 @@ type Props = {
   sharedSeed?: string;
   sharedState?: SpeedSyllablesSharedState;
   isTeacher?: boolean;
+  paused?: boolean;
   onStateChange?: (state: SpeedSyllablesSharedState) => void;
 };
 
@@ -44,7 +45,7 @@ function makeRandomSyllables(targets: string[], count: number, random: () => num
   return shuffle(pool.filter(item => !targetSet.has(normalize(item))), random).slice(0, count);
 }
 
-export function Step11SpeedSyllables({ config, onPrev, onNext, isLastGame, onCorrectAnswer, sharedSeed, sharedState, isTeacher, onStateChange }: Props) {
+export function Step11SpeedSyllables({ config, onPrev, onNext, isLastGame, onCorrectAnswer, sharedSeed, sharedState, isTeacher, onStateChange, paused = false }: Props) {
   const syllables = useMemo(() => config.syllables.map(item => item.trim()).filter(Boolean), [config.syllables]);
   const configKey = `${syllables.join('|')}:${config.timeLimit}:${config.optionsPerRound}`;
   const [queue, setQueue] = useState<string[]>([]);
@@ -54,6 +55,7 @@ export function Step11SpeedSyllables({ config, onPrev, onNext, isLastGame, onCor
   const [finished, setFinished] = useState(false);
   const [session, setSession] = useState<SpeedSyllablesSharedState | null>(null);
   const sessionRef = useRef<SpeedSyllablesSharedState | null>(null);
+  const pauseStartedRef = useRef<number | null>(null);
   const publishRef = useRef(onStateChange);
   publishRef.current = onStateChange;
   const applySession = useCallback((next: SpeedSyllablesSharedState, publish = false) => {
@@ -66,6 +68,16 @@ export function Step11SpeedSyllables({ config, onPrev, onNext, isLastGame, onCor
     setTimeLeft(Math.max(0, Math.ceil((next.deadline - Date.now()) / 1000)));
     if (publish) publishRef.current?.(next);
   }, [config.syllables]);
+
+  useEffect(() => {
+    if (paused) { if (pauseStartedRef.current === null) pauseStartedRef.current = Date.now(); return; }
+    const started = pauseStartedRef.current;
+    pauseStartedRef.current = null;
+    if (started !== null && sharedSeed && isTeacher && sessionRef.current && !sessionRef.current.finished) {
+      const now = Date.now();
+      applySession({ ...sessionRef.current, deadline: sessionRef.current.deadline + now - started, revision: Math.max(now, sessionRef.current.revision + 1) }, true);
+    }
+  }, [paused, sharedSeed, isTeacher, applySession]);
 
   const restart = useCallback(() => {
     if (sharedSeed) {
@@ -102,7 +114,7 @@ export function Step11SpeedSyllables({ config, onPrev, onNext, isLastGame, onCor
   }, [target, syllables, config.optionsPerRound, session, round]);
 
   useEffect(() => {
-    if (complete || queue.length === 0) return;
+    if (paused || complete || queue.length === 0) return;
     const timer = window.setInterval(() => {
       if (sessionRef.current && sharedSeed) {
         const left = Math.max(0, Math.ceil((sessionRef.current.deadline - Date.now()) / 1000));
@@ -122,7 +134,7 @@ export function Step11SpeedSyllables({ config, onPrev, onNext, isLastGame, onCor
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [complete, queue.length, target, sharedSeed, isTeacher, applySession]);
+  }, [complete, queue.length, target, sharedSeed, isTeacher, applySession, paused]);
 
   const choose = (syllable: string) => {
     if (complete || !target) return;

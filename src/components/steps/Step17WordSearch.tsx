@@ -9,6 +9,7 @@ type Props = {
   onNext: () => void;
   isLastGame?: boolean;
   onCorrectAnswer: (answerId: string, points?: number) => void;
+  paused?: boolean;
 };
 type Cell = { row: number; column: number };
 
@@ -22,7 +23,7 @@ function cellsBetween(first: Cell, last: Cell) {
   return Array.from({ length: length + 1 }, (_, index) => ({ row: first.row + rowStep * index, column: first.column + columnStep * index }));
 }
 
-export function Step17WordSearch({ config, onPrev, onNext, isLastGame, onCorrectAnswer }: Props) {
+export function Step17WordSearch({ config, onPrev, onNext, isLastGame, onCorrectAnswer, paused = false }: Props) {
   const error = validateWordSearch(config);
   const [found, setFound] = useState<string[]>([]);
   const [start, setStart] = useState<Cell | null>(null);
@@ -33,6 +34,11 @@ export function Step17WordSearch({ config, onPrev, onNext, isLastGame, onCorrect
   const boardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setFound([]); setStart(null); setEnd(null); setWrong([]); }, [config.grid, config.words]);
+  useEffect(() => {
+    if (paused || wrong.length === 0) return;
+    const timer = window.setTimeout(() => setWrong([]), 550);
+    return () => window.clearTimeout(timer);
+  }, [wrong, paused]);
   const foundCells = useMemo(() => new Set(config.words.filter(word => found.includes(word.id)).flatMap(word => wordCells(word).map(keyFor))), [config.words, found]);
   const selectedCells = useMemo(() => start && end ? cellsBetween(start, end) : start ? [start] : [], [start, end]);
   const wordForSelection = (first: Cell, last: Cell) => config.words.find(word => {
@@ -54,7 +60,6 @@ export function Step17WordSearch({ config, onPrev, onNext, isLastGame, onCorrect
       onCorrectAnswer(`word-search-${word.id}`, 10);
     } else if (!foundCells.has(keyFor(first)) || !foundCells.has(keyFor(last))) {
       setWrong(cellsBetween(first, last));
-      window.setTimeout(() => setWrong([]), 550);
     }
     startRef.current = null; endRef.current = null; setStart(null); setEnd(null);
   };

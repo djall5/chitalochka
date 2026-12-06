@@ -29,3 +29,7 @@
 .rocket-launch-motion {
   animation: rocket-launch 850ms cubic-bezier(.58, 0, .92, .42) both;
 }
+[data-lesson-paused="true"] *, [data-lesson-paused="true"] *::before, [data-lesson-paused="true"] *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

@@ -12,6 +12,7 @@ type Props = {
   isLastGame?: boolean;
   onCorrectAnswer: (answerId: string, points?: number) => void;
   sharedSeed?: string;
+  paused?: boolean;
 };
 
 type Line = { id: string; x1: number; y1: number; x2: number; y2: number };
@@ -26,7 +27,7 @@ function shuffled<T>(items: T[], seed: string) {
   return result;
 }
 
-export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame, onCorrectAnswer, sharedSeed }: Props) {
+export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame, onCorrectAnswer, sharedSeed, paused = false }: Props) {
   const pairs = config.pairs.filter(pair => pair.plainText.trim() && pair.imageDataUrl);
   const signature = pairs.map(pair => pair.id).join('|');
   const sentences = useMemo(() => shuffled(pairs, `sentences:${sharedSeed || ''}:${signature}`), [sharedSeed, signature]);
@@ -40,6 +41,12 @@ export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame,
   const sentenceRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pictureRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [lines, setLines] = useState<Line[]>([]);
+
+  useEffect(() => {
+    if (paused || wrongIds.length === 0) return;
+    const timer = window.setTimeout(() => setWrongIds([]), 550);
+    return () => window.clearTimeout(timer);
+  }, [wrongIds, paused]);
 
   useEffect(() => {
     setSelectedSentenceId(null);
@@ -79,7 +86,6 @@ export function Step16SentencePictureMatch({ config, onPrev, onNext, isLastGame,
     setWrongIds([sentenceId, pictureId]);
     setSelectedSentenceId(null);
     setSelectedPictureId(null);
-    window.setTimeout(() => setWrongIds([]), 550);
   };
 
   const selectSentence = (id: string) => {

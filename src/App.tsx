@@ -34,6 +34,7 @@ import { LessonRoomSession, createLessonRoomSession, loadLessonRoomSession, save
 import { StudentPortalDashboard } from './components/StudentPortalDashboard';
 import { DesertGame } from './components/DesertGame';
 import { CityGame } from './components/CityGame';
+import { TeacherWhiteboard, type BoardItem } from './components/TeacherWhiteboard';
 import { applyDesertAction, blankDesert, DesertAction, DesertState, desertBalance } from './desert/desertModel';
 
 const ACTIVE_LESSON_KEY = 'literacy_game_lesson_v2';
@@ -183,6 +184,14 @@ function findElementAtPath(root: Element, path: number[]) {
 type Screen = 'library' | 'builder' | 'preview' | 'play' | 'edit' | 'student' | 'student-select' | 'student-portal' | 'desert' | 'city';
 
 type ActiveRoomSession = LessonRoomSession & { role: RoomRole };
+type BoardPatch = { id: string; upserts: BoardItem[]; deletes: string[] };
+function mergeBoardPatch(items: BoardItem[], patch: BoardPatch): BoardItem[] {
+  const updates = new Map(patch.upserts.map(item => [item.id, item]));
+  const removed = new Set(patch.deletes);
+  const result = items.filter(item => !removed.has(item.id)).map(item => { const newer = updates.get(item.id); updates.delete(item.id); return newer || item; });
+  result.push(...updates.values());
+  return result;
+}
 
 function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { cloud: CloudWorkspace; studentPortalToken?: string; initialRoomSession?: ActiveRoomSession }) {
   const [roomSession, setRoomSession] = useState<ActiveRoomSession | null>(initialRoomSession || null);
@@ -226,6 +235,17 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   const [roomCharacter, setRoomCharacter] = useState<StudentRecord['character']>(initialRoomSession?.character as StudentRecord['character']);
   const [studentReadyStep, setStudentReadyStep] = useState<number | null>(initialRoomSession?.view.studentReadyStep ?? null);
   const [sharedGameStates, setSharedGameStates] = useState<Record<string, unknown>>({});
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [boardItems, setBoardItems] = useState<BoardItem[]>([]);
+  const boardRef = useRef<{ open: boolean; items: BoardItem[] }>({ open: false, items: [] });
+  const boardChunksRef = useRef<{ id: string; parts: string[]; total: number; epoch: string; revision: number } | null>(null);
+  const boardEpochRef = useRef(crypto.randomUUID());
+  const boardSeenEpochRef = useRef('');
+  const boardRevisionRef = useRef(0);
+  const boardSeenRevisionRef = useRef(0);
+  const boardAcknowledgedRef = useRef<string[]>([]);
+  const boardPendingRef = useRef<BoardPatch[]>([]);
+  const publishBoardRef = useRef<() => void>(() => {});
   const lessonSurfaceRef = useRef<HTMLDivElement>(null);
   const activePointerId = useRef<number | null>(null);
   const cloudSnapshotRef = useRef<WorkspaceSnapshot | null>(null);
@@ -269,6 +289,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       if (collaboration.role === 'teacher') void performDesertAction(action).catch(error => showToast(error instanceof Error ? error.message : 'Не удалось сохранить оазис.'));
     },
     onInteraction: interaction => {
+      if (boardRef.current.open) return;
       const surface = lessonSurfaceRef.current;
       if (!surface) return;
       if (Number.isInteger(interaction.step) && interaction.step !== currentStep) return;
@@ -298,6 +319,41 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       if (isUp) control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY, button: interaction.button }));
     },
     onGameState: update => {
+      if (update.game === 'whiteboard-patch' && update.role === 'student' && collaboration.role === 'teacher' && boardRef.current.open) {
+        const patch = update.state as BoardPatch;
+        if (typeof patch?.id !== 'string' || !Array.isArray(patch.upserts) || !Array.isArray(patch.deletes)) return;
+        if (boardAcknowledgedRef.current.includes(patch.id)) { publishBoardRef.current(); return; }
+        const items = mergeBoardPatch(boardRef.current.items, patch);
+        boardAcknowledgedRef.current = [...boardAcknowledgedRef.current.slice(-199), patch.id];
+        boardRef.current = { ...boardRef.current, items };
+        setBoardItems(items);
+        publishBoardRef.current();
+        return;
+      }
+      if (update.game === 'whiteboard-snapshot' && update.role === 'teacher' && collaboration.role === 'student') {
+        const part = update.state as { id: string; epoch: string; revision: number; index: number; total: number; text: string };
+        if (!part || typeof part.id !== 'string' || typeof part.epoch !== 'string' || !Number.isInteger(part.revision) || !Number.isInteger(part.index) || !Number.isInteger(part.total) || part.total < 1 || part.total > 100 || part.index < 0 || part.index >= part.total || typeof part.text !== 'string') return;
+        if (part.epoch === boardSeenEpochRef.current && part.revision <= boardSeenRevisionRef.current) return;
+        if (boardChunksRef.current?.epoch === part.epoch && boardChunksRef.current.revision > part.revision) return;
+        if (!boardChunksRef.current || boardChunksRef.current.id !== part.id) boardChunksRef.current = { id: part.id, parts: new Array(part.total).fill(''), total: part.total, epoch: part.epoch, revision: part.revision };
+        const pending = boardChunksRef.current;
+        pending.parts[part.index] = part.text;
+        if (pending.parts.every(Boolean)) {
+          try {
+            const snapshot = JSON.parse(pending.parts.join('')) as { open: boolean; items: BoardItem[]; epoch: string; acknowledged: string[] };
+            if (typeof snapshot.open === 'boolean' && Array.isArray(snapshot.items) && typeof snapshot.epoch === 'string' && Array.isArray(snapshot.acknowledged)) {
+              if (boardSeenEpochRef.current && boardSeenEpochRef.current !== snapshot.epoch) boardPendingRef.current = [];
+              boardSeenEpochRef.current = snapshot.epoch;
+              boardSeenRevisionRef.current = part.revision;
+              boardPendingRef.current = boardPendingRef.current.filter(patch => !snapshot.acknowledged.includes(patch.id));
+              const items = boardPendingRef.current.reduce(mergeBoardPatch, snapshot.items);
+              boardRef.current = { open: snapshot.open, items }; setBoardOpen(snapshot.open); setBoardItems(items);
+            }
+          } catch { /* Ignore incomplete or invalid snapshots. */ }
+          boardChunksRef.current = null;
+        }
+        return;
+      }
       if (update.game === 'desert' && update.role === 'teacher' && collaboration.role === 'student') {
         const desertState = update.state as { open?: boolean; snapshot?: { studentId: string; desert: DesertState; earned: number } } | null;
         if (!desertState?.open) {
@@ -316,6 +372,53 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       setSharedGameStates(previous => ({ ...previous, [`${update.step}:${update.game}`]: update.state }));
     },
   });
+
+  publishBoardRef.current = () => {
+    if (collaboration.role !== 'teacher' || !collaboration.roomId) return;
+    const text = JSON.stringify({ ...boardRef.current, epoch: boardEpochRef.current, acknowledged: boardAcknowledgedRef.current });
+    const total = Math.max(1, Math.ceil(text.length / 16000));
+    if (total > 100) { showToast('Доска слишком большая для передачи. Очистите часть рисунков.'); return; }
+    const id = crypto.randomUUID();
+    const revision = ++boardRevisionRef.current;
+    for (let index = 0; index < total; index += 1) collaboration.publishGameState(-2, 'whiteboard-snapshot', { id, epoch: boardEpochRef.current, revision, index, total, text: text.slice(index * 16000, (index + 1) * 16000) });
+  };
+  useEffect(() => {
+    if (collaboration.role !== 'teacher' || collaboration.status !== 'connected') return;
+    publishBoardRef.current();
+    const timer = window.setInterval(() => publishBoardRef.current(), 4000);
+    return () => window.clearInterval(timer);
+  }, [collaboration.role, collaboration.status, collaboration.roomId]);
+  useEffect(() => {
+    if (collaboration.role !== 'student' || collaboration.status !== 'connected') return;
+    const timer = window.setInterval(() => {
+      for (const patch of boardPendingRef.current) collaboration.publishGameState(-2, 'whiteboard-patch', patch);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [collaboration.role, collaboration.status, collaboration.roomId]);
+  useEffect(() => {
+    if (screen === 'play') return;
+    boardRef.current = { open: false, items: [] };
+    setBoardOpen(false);
+    setBoardItems([]);
+  }, [screen]);
+
+  const changeBoard = (items: BoardItem[]) => {
+    const previous = boardRef.current.items;
+    boardRef.current = { ...boardRef.current, items };
+    setBoardItems(items);
+    if (collaboration.role === 'student') {
+      const old = new Map(previous.map(item => [item.id, JSON.stringify(item)]));
+      const nextIds = new Set(items.map(item => item.id));
+      const patch: BoardPatch = { id: crypto.randomUUID(), upserts: items.filter(item => old.get(item.id) !== JSON.stringify(item)), deletes: previous.filter(item => !nextIds.has(item.id)).map(item => item.id) };
+      boardPendingRef.current.push(patch);
+      collaboration.publishGameState(-2, 'whiteboard-patch', patch);
+    } else publishBoardRef.current();
+  };
+  const toggleBoard = (open: boolean) => {
+    boardRef.current = { ...boardRef.current, open };
+    setBoardOpen(open);
+    publishBoardRef.current();
+  };
 
   const order = lessonGameOrder(lesson);
   const orderedGames = useMemo(() => order.map(id => {
@@ -1001,6 +1104,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
         <div className="flex min-w-0 items-center gap-2"><div className="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-tr from-pink-500 to-rose-400 text-white flex items-center justify-center font-black text-sm shadow-xs">{screen === 'library' || screen === 'student-select' || screen === 'student-portal' ? <BookOpen className="w-4 h-4" /> : screen === 'builder' ? <Edit3 className="w-4 h-4" /> : lesson.targetLetter || 'Й'}</div><div className="min-w-0"><div className="truncate max-w-[210px] sm:max-w-sm font-black text-xs md:text-sm text-slate-800">{screen === 'library' ? `Уроки · ${studentName}` : screen === 'student-select' ? 'Выбор ученика' : screen === 'student-portal' ? `Кабинет · ${studentName}` : screen === 'builder' ? 'Создание нового урока' : screen === 'preview' ? `Предпросмотр: ${lesson.title || 'Новый урок'}` : lesson.title}</div><div className="text-[10px] text-pink-600 font-bold hidden sm:block">{screen === 'play' ? `🎮 Ученик: ${displayStudentName}` : screen === 'preview' ? '👀 Проверка урока до сохранения' : screen === 'edit' ? '✏️ Режим конструктора' : screen === 'builder' ? 'Соберите занятие из игр' : screen === 'student-select' ? 'Выберите или создайте карточку' : screen === 'student-portal' ? 'Твои занятия и успехи' : 'Пространство учителя'}</div></div></div>
         <div className="flex items-center gap-1.5">
           {screen === 'play' && <button onClick={handleToggleSound} title={muted ? 'Включить звуковые эффекты' : 'Выключить звуковые эффекты'} className="p-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200">{muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4 text-pink-600" />}</button>}
+          {screen === 'play' && !studentPortalToken && roomSession?.role !== 'student' && <button onClick={() => toggleBoard(true)} className="rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-black text-white">Открыть доску</button>}
           {screen === 'play' && roomSession?.role !== 'student' && <button onClick={handleFinishLesson} className="flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-black text-white shadow"><Award className="h-3.5 w-3.5" />Завершить урок</button>}
           {screen === 'play' && <button onClick={() => { setShowCompletion(false); void (roomSession ? leaveClassroom() : collaboration.leave()); setScreen(studentPortalToken ? 'student-portal' : 'library'); }} aria-label={studentPortalToken ? 'Вернуться в кабинет ученика' : 'Выйти из урока к списку уроков'} className="flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600"><Library className="h-3.5 w-3.5" />{studentPortalToken ? 'В кабинет' : 'Из урока'}</button>}
           {(screen === 'edit' || screen === 'builder') && <button onClick={() => setScreen('library')} className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 font-black text-xs border border-pink-200"><Library className="w-3.5 h-3.5" /><span className="hidden sm:inline">Мои уроки</span></button>}
@@ -1018,7 +1122,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
         {screen === 'student' && activeStudent && <StudentProfile studentId={activeStudent.id} name={studentName} attempts={studentAttempts} lessons={lessons} games={games} learningProgress={activeStudent.learningProgress} teacherNotes={activeStudent.teacherNotes || ''} parentReports={activeStudent.parentReports || []} saveState={cloudSaveState} onNameChange={handleStudentName} onLearningProgressChange={learningProgress => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, learningProgress } : student))} onTeacherNotesChange={teacherNotes => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, teacherNotes } : student))} onParentReportsChange={parentReports => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, parentReports } : student))} onBack={() => setScreen('library')} onCreatePortalLink={createStudentPortalLink} character={activeStudent.character} onCharacterChange={character => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, character } : student))} desertBalance={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onAwardPoints={awardStudentPoints} onOpenCity={openCity} onOpenDesert={() => void openDesert()} />}
         {screen === 'builder' && <LessonBuilder key={lesson.id} initialLesson={lesson} games={games} student={activeStudent} isEditing={builderEditing} onBack={() => setScreen('library')} onSave={handleSaveBuiltLesson} onPreview={handlePreviewBuiltLesson} />}
         {screen === 'edit' && <LessonEditor lesson={lesson} onSave={handleSaveLesson} onClose={() => setScreen('play')} activeStepTab={editorStartTab} />}
-        {(screen === 'play' || screen === 'preview') && <div ref={lessonSurfaceRef} className={`w-full ${currentGame?.stepKey === 'step18' ? 'max-w-[1100px]' : 'max-w-[650px]'} bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-pink-200 p-4 md:p-7 relative text-center`}>
+        {(screen === 'play' || screen === 'preview') && <div ref={lessonSurfaceRef} data-lesson-paused={boardOpen || undefined} className={`w-full ${currentGame?.stepKey === 'step18' ? 'max-w-[1100px]' : 'max-w-[650px]'} bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-pink-200 p-4 md:p-7 relative text-center`}>
           {collaboration.remoteCursors.filter(cursor => cursor.x >= 0 && cursor.x <= 1 && cursor.y >= 0 && cursor.y <= 1).map(cursor => <div key={cursor.id} className={`pointer-events-none absolute z-[60] transition-[left,top] duration-75 ${cursor.role === 'teacher' ? 'text-violet-700' : 'text-emerald-700'}`} style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}>
             {cursor.role === 'teacher'
               ? <svg aria-label="Указка учителя" viewBox="0 0 28 42" className="block h-10 w-7 drop-shadow-md" style={{ transform: 'translate(-2px, -2px)' }}>
@@ -1031,23 +1135,23 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
           <div className="flex justify-center items-center gap-2 mb-5">{orderedGames.map((game, idx) => { const isActive = currentStep === idx; const isCompleted = currentStep > idx; return <button key={`${game.id}-${idx}`} onClick={() => handleGoToStep(idx)} title={`${idx + 1}. ${game.title}`} className={`w-7 h-7 md:w-8 md:h-8 rounded-full font-black text-xs md:text-sm flex items-center justify-center transition-all duration-200 ${isActive ? 'bg-pink-500 text-white scale-110 shadow-md ring-3 ring-pink-200' : isCompleted ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600 hover:bg-pink-100'}`}>{idx + 1}</button>; })}</div>
           <div className="min-h-[360px] flex flex-col items-center justify-center">
             {currentGame?.stepKey === 'step1' && <Step1Coloring config={activeLesson.step1} onNext={goNext} onCorrectAnswer={(id, count) => handleCorrectAnswer(id, (count || 1) * 10)} onEditStep={() => handleOpenStepInEditor(currentStep)} />}
-            {currentGame?.stepKey === 'step2' && <Step2Falling config={activeLesson.step2} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} />}
+            {currentGame?.stepKey === 'step2' && <Step2Falling config={activeLesson.step2} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} paused={boardOpen} />}
             {currentGame?.stepKey === 'step3' && <Step3Maze config={activeLesson.step3} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step4' && <Step4Drawing config={activeLesson.step4} onPrev={goPrevious} onNext={goNext} remoteEvent={sharedGameStates[`${currentStep}:drawing`] as DrawingSyncEvent | undefined} onDrawingEvent={event => collaboration.publishGameState(currentStep, 'drawing', event)} />}
             {currentGame?.stepKey === 'step5' && <Step5WordFill config={activeLesson.step5} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step6' && <Step6ReadingCards config={activeLesson.step6} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step7' && <Step7TextReading config={activeLesson.step7} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step8' && <Step8BuildHouse config={activeLesson.step8} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
-            {currentGame?.stepKey === 'step9' && <Step9Memory config={activeLesson.step9} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} />}
+            {currentGame?.stepKey === 'step9' && <Step9Memory config={activeLesson.step9} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} paused={boardOpen} />}
             {currentGame?.stepKey === 'step10' && <Step10FillJar config={activeLesson.step10} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} sharedState={sharedGameStates[`${currentStep}:fill-jar`] as FillJarSharedState | undefined} onStateChange={(state, throttle) => collaboration.publishGameState(currentStep, 'fill-jar', state, throttle)} />}
-            {currentGame?.stepKey === 'step11' && <Step11SpeedSyllables config={activeLesson.step11} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId ? `${collaboration.roomId}:${currentStep}` : undefined} sharedState={sharedGameStates[`${currentStep}:speed-syllables`] as SpeedSyllablesSharedState | undefined} isTeacher={collaboration.role === 'teacher'} onStateChange={state => collaboration.publishGameState(currentStep, 'speed-syllables', state)} />}
+            {currentGame?.stepKey === 'step11' && <Step11SpeedSyllables config={activeLesson.step11} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId ? `${collaboration.roomId}:${currentStep}` : undefined} sharedState={sharedGameStates[`${currentStep}:speed-syllables`] as SpeedSyllablesSharedState | undefined} isTeacher={collaboration.role === 'teacher'} onStateChange={state => collaboration.publishGameState(currentStep, 'speed-syllables', state)} paused={boardOpen} />}
             {currentGame?.stepKey === 'step12' && <Step12RocketSyllables config={activeLesson.step12} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step13' && <Step13ReadAndColor config={activeLesson.step13} onPrev={goPrevious} onNext={goNext} onCorrectAnswer={handleCorrectAnswer} />}
             {currentGame?.stepKey === 'step14' && <Step14ReadAndChoose config={activeLesson.step14} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} inRoom={Boolean(collaboration.roomId)} sharedState={sharedGameStates[`${currentStep}:read-choose`] as ReadChooseSharedState | undefined} onStateChange={state => collaboration.publishGameState(currentStep, 'read-choose', state)} />}
-            {currentGame?.stepKey === 'step15' && <Step15MovementWarmup config={activeLesson.step15} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
-            {currentGame?.stepKey === 'step16' && <Step16SentencePictureMatch config={activeLesson.step16} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} />}
+            {currentGame?.stepKey === 'step15' && <Step15MovementWarmup config={activeLesson.step15} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} paused={boardOpen} />}
+            {currentGame?.stepKey === 'step16' && <Step16SentencePictureMatch config={activeLesson.step16} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} sharedSeed={collaboration.roomId || undefined} paused={boardOpen} />}
             {currentGame?.stepKey === 'step18' && <Step18LetterColoring letter={activeLesson.step18.targetLetter || activeLesson.targetLetter} config={activeLesson.step18} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} />}
-            {currentGame?.stepKey === 'step17' && <Step17WordSearch config={activeLesson.step17} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} />}
+            {currentGame?.stepKey === 'step17' && <Step17WordSearch config={activeLesson.step17} onPrev={goPrevious} onNext={goNext} isLastGame={currentStep === orderedGames.length - 1} onCorrectAnswer={handleCorrectAnswer} paused={boardOpen} />}
           </div>
           {currentGame && roomSession?.role === 'teacher' && studentReadyStep === currentStep && <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-center"><p className="text-xs font-black text-emerald-800">✓ Ученик выполнил это задание и ждёт вас.</p>{currentStep < orderedGames.length - 1 ? <button onClick={goNext} className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-white shadow transition hover:bg-emerald-600">Перейти к следующему заданию →</button> : <button onClick={handleFinishLesson} className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-black text-white shadow transition hover:bg-emerald-600">Завершить урок</button>}</div>}
           {currentGame && currentStep < orderedGames.length - 1 && <div className="mt-4 flex justify-center"><button onClick={goNext} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-black text-slate-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-700">Пропустить задание <span aria-hidden="true">→</span></button></div>}
@@ -1057,6 +1161,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       </main>
 
       {showCompletion && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-sm rounded-3xl border-4 border-pink-200 bg-white p-7 text-center shadow-2xl"><div className="text-5xl">🏆</div><h2 className="mt-3 text-2xl font-black text-pink-600">Урок завершён!</h2><p className="mt-2 text-sm font-semibold text-slate-600">{displayStudentName} заработал(а) <strong className="text-amber-600">{score} баллов</strong>.</p><button disabled={desertLoading} onClick={() => void openDesert()} className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{desertLoading ? 'Открываем…' : '🌍 Перейти в пустыню'}</button><button onClick={() => { setShowCompletion(false); void collaboration.leave(); setScreen(studentPortalToken ? 'student-portal' : 'library'); }} className="mt-2 w-full rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-black text-slate-600">Завершить и выйти</button></div></div>}
+      {screen === 'play' && boardOpen && <TeacherWhiteboard items={boardItems} onChange={changeBoard} onClose={roomSession?.role === 'student' ? undefined : () => toggleBoard(false)} />}
       {screen === 'city' && activeStudent && <CityGame key={activeStudent.id} studentId={activeStudent.id} studentName={activeStudent.name} token={studentPortalToken} onClose={closeCity} />}
       {screen === 'desert' && desertSnapshot && <DesertGame studentName={displayStudentName} earned={desertSnapshot.earned} desert={desertSnapshot.desert} character={activeStudent?.character || roomCharacter} onAction={performDesertAction} onRefresh={collaboration.role === 'student' && !studentPortalToken ? undefined : refreshDesertWorld} onClose={closeDesert} />}
 

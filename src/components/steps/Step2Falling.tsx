@@ -10,6 +10,7 @@ interface Props {
   onPrev: () => void;
   onCorrectAnswer?: (answerId: string, points?: number) => void;
   sharedSeed?: string;
+  paused?: boolean;
 }
 
 interface FallingItem {
@@ -21,7 +22,7 @@ interface FallingItem {
   isCaught: boolean;
 }
 
-export const Step2Falling: React.FC<Props> = ({ config, onNext, onPrev, onCorrectAnswer, sharedSeed }) => {
+export const Step2Falling: React.FC<Props> = ({ config, onNext, onPrev, onCorrectAnswer, sharedSeed, paused = false }) => {
   const [caught, setCaught] = useState(0);
   const [missed, setMissed] = useState(0);
   const [currentItem, setCurrentItem] = useState<FallingItem | null>(null);
@@ -92,17 +93,17 @@ export const Step2Falling: React.FC<Props> = ({ config, onNext, onPrev, onCorrec
 
   // If no item and not finished, spawn next
   useEffect(() => {
-    if (!currentItem && !isFinished && remainingPool.length > 0) {
+    if (!paused && !currentItem && !isFinished && remainingPool.length > 0) {
       const timer = setTimeout(() => {
         spawnNext();
       }, 500);
       return () => clearTimeout(timer);
     }
-  }, [currentItem, isFinished, remainingPool.length, spawnNext]);
+  }, [currentItem, isFinished, remainingPool.length, spawnNext, paused]);
 
   // Animation loop with delta-time (frame rate independent)
   useEffect(() => {
-    if (!currentItem || currentItem.isCaught || isFinished) return;
+    if (paused || !currentItem || currentItem.isCaught || isFinished) return;
 
     let localY = currentItem.y;
     lastTimeRef.current = performance.now();
@@ -134,7 +135,19 @@ export const Step2Falling: React.FC<Props> = ({ config, onNext, onPrev, onCorrec
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [currentItem?.id, currentItem?.isCaught, isFinished, remainingPool.length, speedPxPerSec]);
+  }, [currentItem?.id, currentItem?.isCaught, isFinished, remainingPool.length, speedPxPerSec, paused]);
+
+  useEffect(() => {
+    if (paused || !currentItem?.isCaught) return;
+    const timer = window.setTimeout(() => {
+      setCurrentItem(null);
+      if (remainingPool.length === 0) {
+        setIsFinished(true);
+        playChime('celebrate');
+      }
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [paused, currentItem?.id, currentItem?.isCaught, remainingPool.length]);
 
   const handleCatch = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -147,13 +160,6 @@ export const Step2Falling: React.FC<Props> = ({ config, onNext, onPrev, onCorrec
     setCaught(prev => prev + 1);
     onCorrectAnswer?.(String(currentItem.id));
 
-    setTimeout(() => {
-      setCurrentItem(null);
-      if (remainingPool.length === 0) {
-        setIsFinished(true);
-        playChime('celebrate');
-      }
-    }, 280);
   };
 
   const totalSyllables = Math.min(config.syllables.length, Math.max(1, config.targetCatchCount || config.syllables.length));

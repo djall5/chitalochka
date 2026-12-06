@@ -5,7 +5,7 @@ import { createSeededRandom } from '../../utils/seededRandom';
 import { emojiForWord, phonemeCharacterColor } from '../../utils/lessonContent';
 
 type MemoryCard = { id: string; pairId: string; face: string; emoji?: string; imageDataUrl?: string; kind: 'text' | 'bonus' | 'empty' };
-type Props = { config: Step9Config; onPrev: () => void; onNext: () => void; isLastGame: boolean; onCorrectAnswer?: (answerId: string, points?: number) => void; sharedSeed?: string };
+type Props = { config: Step9Config; onPrev: () => void; onNext: () => void; isLastGame: boolean; onCorrectAnswer?: (answerId: string, points?: number) => void; sharedSeed?: string; paused?: boolean };
 
 function makeDeck(config: Step9Config, sharedSeed?: string): MemoryCard[] {
   const pairs = config.pairs.filter(pair => (config.mode === 'word-picture' ? pair.word || pair.first : pair.first).trim());
@@ -30,7 +30,7 @@ function makeDeck(config: Step9Config, sharedSeed?: string): MemoryCard[] {
   return board;
 }
 
-export function Step9Memory({ config, onPrev, onNext, isLastGame, onCorrectAnswer, sharedSeed }: Props) {
+export function Step9Memory({ config, onPrev, onNext, isLastGame, onCorrectAnswer, sharedSeed, paused = false }: Props) {
   const deck = useMemo(() => makeDeck(config, sharedSeed), [config, sharedSeed]);
   const pairCount = new Set(deck.filter(card => card.pairId !== 'bonus').map(card => card.pairId)).size;
   const [revealed, setRevealed] = useState<number[]>([]);
@@ -40,6 +40,11 @@ export function Step9Memory({ config, onPrev, onNext, isLastGame, onCorrectAnswe
   const complete = matchedPairs.length === pairCount;
 
   useEffect(() => () => { if (mismatchTimer.current !== null) window.clearTimeout(mismatchTimer.current); }, []);
+  useEffect(() => {
+    if (!resolving || paused) return;
+    mismatchTimer.current = window.setTimeout(() => { setRevealed([]); setResolving(false); mismatchTimer.current = null; }, 850);
+    return () => { if (mismatchTimer.current !== null) window.clearTimeout(mismatchTimer.current); mismatchTimer.current = null; };
+  }, [resolving, paused]);
 
   const flipCard = (index: number) => {
     const card = deck[index];
@@ -54,11 +59,6 @@ export function Step9Memory({ config, onPrev, onNext, isLastGame, onCorrectAnswe
       onCorrectAnswer?.(`memory-pair-${card.pairId}`);
     } else {
       setResolving(true);
-      mismatchTimer.current = window.setTimeout(() => {
-        setRevealed([]);
-        setResolving(false);
-        mismatchTimer.current = null;
-      }, 850);
     }
   };
 
