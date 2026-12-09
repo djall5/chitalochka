@@ -108,8 +108,10 @@ for (const [letter, art] of Object.entries(newLetterArt)) {
   sets[letter] = { folder: art.folder, word: art.word, pieces: art.pieces.map((part, index) => {
     const aspect = (part.crop[2] - part.crop[0]) / (part.crop[3] - part.crop[1]);
     const head = (art.folder === 'l' && part.id === 'p1') || (art.folder === 'm' && part.id === 'p2') || (['n', 't'].includes(art.folder) && part.id === 'p1');
-    const rotation = art.folder === 'soft' ? ({ p4: 17, p5: 6, p6: 24, p7: 12 } as Record<string, number>)[part.id] : undefined;
-    return { id: part.id, name: part.name, file: part.file || part.id, mirrored: part.mirrored, rotation, x: head ? (art.folder === 'm' ? 85 : 74) : index % 2 ? 88 : 72, y: head ? (art.folder === 'm' ? 22 : 25) : art.pieces.length > 6 ? 13 + Math.floor(index / 2) * 24 : 18 + Math.floor(index / 2) * 29, width: head ? (art.folder === 'm' ? 22 : art.folder === 't' ? 22 : 21) : art.folder === 'h' && part.id === 'p5' ? 12 : art.folder === 'ya' && part.file === 'seed' ? 9 : Math.max(7, Math.min(16, aspect * 13)) };
+    const rotation = art.folder === 'soft' && part.id === 'p7' ? 7 : undefined;
+    const x = head ? (art.folder === 'm' ? 85 : 74) : art.folder === 'y' ? [70, 81, 92][index % 3] : index % 2 ? 88 : 72;
+    const y = head ? (art.folder === 'm' ? 22 : 25) : art.folder === 'y' ? 17 + Math.floor(index / 3) * 30 : art.pieces.length > 6 ? 13 + Math.floor(index / 2) * 24 : 18 + Math.floor(index / 2) * 29;
+    return { id: part.id, name: part.name, file: part.file || part.id, mirrored: part.mirrored, rotation, x, y, width: part.width ?? (head ? (art.folder === 'm' ? 22 : art.folder === 't' ? 22 : 21) : art.folder === 'h' && part.id === 'p5' ? 12 : art.folder === 'ya' && part.file === 'seed' ? 9 : Math.max(7, Math.min(16, aspect * 13))) };
   }) };
 }
 const asset = (folder: string, name: string) => `${import.meta.env.BASE_URL}games/letter-applique/${folder}/${name}.png`;
