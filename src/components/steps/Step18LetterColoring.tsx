@@ -65,11 +65,9 @@ const sets: Record<string, { folder: string; word: string; pieces: Piece[] }> = 
     { id: 'wing2', name: 'Второе крыло', file: 'wing', x: 76, y: 45, width: 17 },
     { id: 'leg1', name: 'Лапка', file: 'leg', x: 88, y: 45, width: 13 },
     { id: 'leg2', name: 'Вторая лапка', file: 'leg', x: 76, y: 72, width: 13 },
-    { id: 'antenna', name: 'Усик', file: 'antenna', x: 88, y: 72, width: 13 },
   ] },
   'З': { folder: 'z', word: 'ЗМЕЯ', pieces: [
     { id: 'head', name: 'Голова змеи', file: 'head', x: 76, y: 18, width: 19 },
-    { id: 'tongue', name: 'Язычок', file: 'tongue', x: 88, y: 18, width: 13 },
     { id: 'spot4', name: 'Узор из чешуек', file: 'spot', x: 76, y: 45, width: 12 },
     { id: 'spot1', name: 'Пятнышко', file: 'spot', x: 88, y: 45, width: 12 },
     { id: 'spot2', name: 'Второе пятнышко', file: 'spot', x: 76, y: 72, width: 12 },
@@ -101,7 +99,7 @@ for (const set of Object.values(sets)) {
   const crops = spriteCrops[set.folder];
   if (!crops) continue;
   const byId = new Map(set.pieces.map(piece => [piece.id, piece]));
-  set.pieces = Object.keys(crops).map((id, index) => {
+  set.pieces = Object.keys(crops).filter(id => byId.has(id)).map((id, index) => {
     const piece = byId.get(id)!;
     return { ...piece, file: id, x: index % 2 ? 89 : 72, y: 18 + Math.floor(index / 2) * 27, width: set.folder === 'i' && id === 'tail' ? 20 : Math.min(piece.width, 16), mirrored: false };
   });
