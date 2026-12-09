@@ -107,7 +107,8 @@ for (const set of Object.values(sets)) {
 for (const [letter, art] of Object.entries(newLetterArt)) {
   sets[letter] = { folder: art.folder, word: art.word, pieces: art.pieces.map((part, index) => {
     const aspect = (part.crop[2] - part.crop[0]) / (part.crop[3] - part.crop[1]);
-    return { id: part.id, name: part.name, file: part.id, x: index % 2 ? 88 : 72, y: art.pieces.length > 6 ? 13 + Math.floor(index / 2) * 24 : 18 + Math.floor(index / 2) * 29, width: Math.max(7, Math.min(16, aspect * 13)) };
+    const head = (art.folder === 'l' && part.id === 'p1') || (art.folder === 'm' && part.id === 'p2') || (['n', 't'].includes(art.folder) && part.id === 'p1');
+    return { id: part.id, name: part.name, file: part.file || part.id, mirrored: part.mirrored, x: head ? (art.folder === 'm' ? 85 : 74) : index % 2 ? 88 : 72, y: head ? (art.folder === 'm' ? 22 : 25) : art.pieces.length > 6 ? 13 + Math.floor(index / 2) * 24 : 18 + Math.floor(index / 2) * 29, width: head ? (art.folder === 'm' ? 22 : art.folder === 't' ? 22 : 21) : Math.max(7, Math.min(16, aspect * 13)) };
   }) };
 }
 const asset = (folder: string, name: string) => `${import.meta.env.BASE_URL}games/letter-applique/${folder}/${name}.png`;
