@@ -286,8 +286,9 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
 
   const collaboration = useLessonRoom({
     onProgress: setScore,
-    onStep: setCurrentStep,
+    onStep: () => {},
     onView: incoming => {
+      if (collaboration.role !== 'student') return;
       setCurrentStep(incoming.currentStep);
       setScore(incoming.score);
       setShowCompletion(incoming.showCompletion);
@@ -297,6 +298,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       if (action.role !== 'student') return;
       const readyMatch = /^готово-задание:(\d+)$/.exec(action.label);
       if (readyMatch && collaboration.role === 'teacher') {
+        if (Number(readyMatch[1]) !== currentStep) return;
         setStudentReadyStep(Number(readyMatch[1]));
         showToast('Ученик выполнил задание и ждёт перехода.');
         return;
@@ -694,11 +696,6 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   }, [roomSession]);
 
   useEffect(() => {
-    if (collaboration.role !== 'student' || collaboration.status !== 'connected' || screen !== 'play') return;
-    void collaboration.publishProgress(score);
-  }, [collaboration.role, collaboration.status, screen, score]);
-
-  useEffect(() => {
     const surface = lessonSurfaceRef.current;
     if (!surface || !collaboration.roomId || collaboration.status !== 'connected') return;
     const publishPointer = (event: PointerEvent, clickAt?: number) => {
@@ -760,9 +757,12 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   }, [collaboration.roomId, collaboration.status, screen, currentStep]);
 
   useEffect(() => {
-    if (!collaboration.roomId || collaboration.status !== 'connected' || screen !== 'play') return;
-    collaboration.publishView({ currentStep, score, showCompletion, studentReadyStep });
-  }, [collaboration.roomId, collaboration.status, screen, currentStep, score, showCompletion, studentReadyStep]);
+    if (collaboration.role !== 'teacher' || !collaboration.roomId || collaboration.status !== 'connected' || screen !== 'play') return;
+    const publish = () => collaboration.publishView({ currentStep, score, showCompletion, studentReadyStep });
+    publish();
+    const timer = window.setInterval(publish, 1500);
+    return () => window.clearInterval(timer);
+  }, [collaboration.role, collaboration.roomId, collaboration.status, collaboration.members.length, screen, currentStep, score, showCompletion, studentReadyStep]);
 
   const updateActiveStudentLessons = (nextLessons: LessonData[]) => {
     if (!activeStudent) return null;

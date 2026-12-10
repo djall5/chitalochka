@@ -1,4 +1,5 @@
-import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
+import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import type { DesertAction } from '../desert/desertModel';
 
 export type RoomRole = 'teacher' | 'student';
@@ -76,7 +77,9 @@ function makeClient(): SupabaseClient | null {
 }
 
 export class LessonRoom {
-  private client = makeClient();
+  private client: SupabaseClient | null;
+  constructor(client: SupabaseClient | null = makeClient()) { this.client = client; }
+  private latestView: ClassroomViewState | null = null;
   private channel: RealtimeChannel | null = null;
   private member: RoomMember | null = null;
   private callbacks: LessonRoomCallbacks = {};
@@ -115,9 +118,9 @@ export class LessonRoom {
     this.channel = channel;
 
     channel
-      .on('broadcast', { event: 'student-progress' }, ({ payload }) => this.callbacks.onProgress?.(Number(payload.score) || 0))
-      .on('broadcast', { event: 'student-step' }, ({ payload }) => this.callbacks.onStep?.(Number(payload.step) || 0))
-      .on('broadcast', { event: 'lesson-view' }, ({ payload }) => this.callbacks.onView?.(payload as ClassroomViewState))
+      .on('broadcast', { event: 'student-progress' }, ({ payload }) => { if (this.member?.role === 'teacher') this.callbacks.onProgress?.(Number(payload.score) || 0); })
+      .on('broadcast', { event: 'student-step' }, () => { /* Only the teacher controls lesson navigation. */ })
+      .on('broadcast', { event: 'lesson-view' }, ({ payload }) => { if (this.member?.role === 'student') this.callbacks.onView?.(payload as ClassroomViewState); })
       .on('broadcast', { event: 'cursor' }, ({ payload }) => this.callbacks.onCursor?.(payload as RoomCursor))
       .on('broadcast', { event: 'interaction' }, ({ payload }) => this.callbacks.onInteraction?.(payload as RoomInteraction))
       .on('broadcast', { event: 'game-state' }, ({ payload }) => this.callbacks.onGameState?.(payload as RoomGameState))
@@ -130,12 +133,14 @@ export class LessonRoom {
         const state = channel.presenceState<RoomMember>();
         const members = Object.values(state).flat().map(item => ({ id: item.id, role: item.role, name: item.name }));
         this.callbacks.onMembers?.(members);
+        if (this.latestView) this.publishView(this.latestView);
       })
       .subscribe(async status => {
         if (this.channel !== channel) return;
         if (status === 'SUBSCRIBED') {
           this.callbacks.onStatus?.('connected');
           await channel.track(this.member!);
+          if (this.channel === channel && this.latestView) this.publishView(this.latestView);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           this.callbacks.onStatus?.('error', 'Не удалось подключиться к комнате. Проверьте настройки Supabase и код.');
         } else if (status === 'CLOSED') {
@@ -157,7 +162,8 @@ export class LessonRoom {
   }
 
   publishView(view: ClassroomViewState) {
-    if (!this.channel || !this.member) return;
+    if (!this.channel || this.member?.role !== 'teacher') return;
+    this.latestView = view;
     void this.channel.send({ type: 'broadcast', event: 'lesson-view', payload: view });
   }
 
@@ -212,6 +218,7 @@ export class LessonRoom {
     const channel = this.channel;
     this.channel = null;
     this.member = null;
+    this.latestView = null;
     if (channel && this.client) await this.client.removeChannel(channel);
   }
 }
