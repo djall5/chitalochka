@@ -69,7 +69,10 @@ const ROOM_ID_PATTERN = /^[a-f0-9-]{16,64}$/i;
 function makeClient(): SupabaseClient | null {
   const url = import.meta.env.VITE_SUPABASE_URL;
   const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-  return url && key ? createClient(url, key) : null;
+  return url && key ? createClient(url, key, {
+    // Room presence uses the public channel, independently of teacher sign-in.
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'lesson-room-realtime' },
+  }) : null;
 }
 
 export class LessonRoom {

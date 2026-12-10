@@ -1,3 +1,4 @@
+import { readRoomData } from './readRoomData';
 import type { GameLibraryItem } from '../gameLibrary';
 import type { LessonData } from '../types';
 import { getCloudClient } from './cloudWorkspace';
@@ -52,10 +53,10 @@ export async function createLessonRoomSession(input: Omit<LessonRoomSession, 'ro
 }
 
 export async function loadLessonRoomSession(roomId: string, token: string): Promise<LessonRoomSession> {
-  const client = getCloudClient();
-  if (!client) throw new Error('Облачное хранилище ещё не подключено.');
-  const { data, error } = await client.rpc('read_lesson_room', { p_room_id: roomId, p_token_hash: await hashToken(token) });
-  if (error) throw error;
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error('Облачное хранилище ещё не подключено.');
+  const data = await readRoomData(url, key, roomId, await hashToken(token));
   if (!data?.lesson || !data?.roomId) throw new Error('Эта ссылка на урок недействительна, закрыта или уже истекла. Попросите учителя создать новую.');
   return {
     roomId: String(data.roomId), token, expiresAt: String(data.expiresAt),

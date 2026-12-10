@@ -1287,14 +1287,16 @@ function StudentPortalEntry({ token, cloud }: { token: string; cloud: CloudWorks
 function ClassroomEntry({ roomId, token, role, cloud }: { roomId: string; token: string; role: RoomRole; cloud: CloudWorkspace }) {
   const [session, setSession] = useState<LessonRoomSession | null>(null);
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
+    setError(''); setSession(null);
     void loadLessonRoomSession(roomId, token).then(result => { if (active) setSession(result); }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : 'Не удалось открыть совместный урок.');
     });
     return () => { active = false; };
-  }, [roomId, token]);
-  if (error) return <main className="grid min-h-screen place-items-center bg-gradient-to-br from-pink-100 via-violet-50 to-amber-50 p-4 font-sans text-slate-800"><section className="max-w-md rounded-3xl border-2 border-pink-200 bg-white p-7 text-center shadow-xl"><div className="text-4xl">🔗</div><h1 className="mt-3 text-xl font-black">Комната недоступна</h1><p className="mt-2 text-sm font-semibold text-slate-500">{error}</p></section></main>;
+  }, [roomId, token, retry]);
+  if (error) return <main className="grid min-h-screen place-items-center bg-gradient-to-br from-pink-100 via-violet-50 to-amber-50 p-4 font-sans text-slate-800"><section className="max-w-md rounded-3xl border-2 border-pink-200 bg-white p-7 text-center shadow-xl"><div className="text-4xl">🔗</div><h1 className="mt-3 text-xl font-black">Комната недоступна</h1><p className="mt-2 text-sm font-semibold text-slate-500">{error}</p><button onClick={() => setRetry(value => value + 1)} className="mt-5 w-full rounded-xl bg-violet-600 px-4 py-3 text-sm font-black text-white">Повторить загрузку</button></section></main>;
   if (!session) return <main className="grid min-h-screen place-items-center bg-pink-50 font-sans text-sm font-bold text-pink-700">Открываем совместный урок…</main>;
   return <WorkspaceApp key={`${roomId}-${role}`} cloud={role === 'student' ? { ...cloud, session: null, ready: true, save: async () => {} } : cloud} initialRoomSession={{ ...session, role }} />;
 }
