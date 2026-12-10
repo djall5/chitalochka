@@ -6,7 +6,7 @@ import './CityGame.css';
 import { CitySprite } from './CitySprite';
 import { CITY_CATALOG, CityItemId, cityItem, footprint, placementError, freePositionError, VehicleDirection } from '../city/cityModel';
 
-type Props = { studentId: string; studentName: string; token: string; onClose: () => void; demo?: boolean };
+type Props = { studentId: string; studentName: string; token: string; onClose: () => void; demo?: boolean; sharedWorld?: CitySnapshot; requestWorld?: (action?: CityAction) => Promise<CitySnapshot> };
 const W = 2000, H = 800, TOP = 240, CELL = 40, LEFT = 200;
 const BUILDING_SCALE = 1.2;
 function visualBounds(itemId: CityItemId, cell: number, objectScale = 1, freeX?: number, freeY?: number) {
@@ -19,8 +19,8 @@ function visualBounds(itemId: CityItemId, cell: number, objectScale = 1, freeX?:
     width: width * scale, height: height * scale };
 }
 
-export function CityGame({ studentId, studentName, token, onClose, demo = false }: Props) {
-  const [world, setWorld] = useState<CitySnapshot | null>(null);
+export function CityGame({ studentId, studentName, token, onClose, demo = false, sharedWorld, requestWorld }: Props) {
+  const [world, setWorld] = useState<CitySnapshot | null>(sharedWorld ?? null);
   useEffect(() => {
     const closeShop = (event: KeyboardEvent) => { if (event.key === 'Escape') setShop(null); };
     window.addEventListener('keydown', closeShop);
@@ -48,11 +48,15 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
   const gesture = useRef<{ id: number; last: number | null; x: number; scroll: number } | null>(null);
   const saving = useRef(false);
   const revision = useRef(0);
+  const requestRef = useRef(requestWorld);
+  requestRef.current = requestWorld;
+  useEffect(() => { if (sharedWorld) { ++revision.current; setWorld(sharedWorld); } }, [sharedWorld]);
+  const request = (action?: CityAction) => requestRef.current ? requestRef.current(action) : cityRequest(studentId, token, action);
   const reload = async () => {
     if (saving.current) return;
     const version = ++revision.current;
     try {
-      const data = demo ? { city: { roads: [] }, available: 1000 } : await cityRequest(studentId, token);
+      const data = demo ? { city: { roads: [] }, available: 1000 } : await request();
       if (revision.current === version) { setWorld(data); setError(''); }
     } catch (e) { if (revision.current === version) setError(e instanceof Error ? e.message : 'Не удалось открыть город.'); }
   };
@@ -68,7 +72,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (demo) return;
+    if (demo || requestWorld) return;
     const refresh = () => { if (document.visibilityState === 'visible' && !gesture.current) void reload(); };
     window.addEventListener('focus', refresh);
     const timer = window.setInterval(refresh, 15000);
@@ -132,7 +136,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
     saving.current = true; ++revision.current; setBusy(true); setError('');
     try {
       const action: CityAction = { type: 'edit', id: editing.id, scale: editScale, mirrored: editMirrored, direction: editDirection, ...(editPosition || {}) };
-      setWorld(demo ? applyCityAction(world, action) : await cityRequest(studentId, token, action));
+      setWorld(demo ? applyCityAction(world, action) : await request(action));
       setEditId(null); setNotice('Настройки предмета сохранены.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Не удалось сохранить предмет.'); }
     finally { saving.current = false; setBusy(false); }
@@ -143,7 +147,7 @@ export function CityGame({ studentId, studentName, token, onClose, demo = false 
     saving.current = true; ++revision.current; setBusy(true); setError('');
     const action: CityAction = mode === 'place' ? { type: 'place', itemId, ...placement!, scale: editScale, mirrored: editMirrored, direction: editDirection } : removal ? { type: 'removeObject', id: removal.id } : { type: mode, cells: changed, surface: roadSurface };
     try {
-      const result = demo ? applyCityAction(world, action) : await cityRequest(studentId, token, action);
+      const result = demo ? applyCityAction(world, action) : await request(action);
       setWorld(result); setDraft([]); setPlacement(null); setRemoveId(null); setNotice(mode === 'place' ? `${item.name} теперь в твоём городе!` : mode === 'build' ? 'Дорога построена! Продолжим?' : 'Убрано, баллы возвращены.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Не удалось сохранить. Повтори попытку.'); }
     finally { saving.current = false; setBusy(false); }

@@ -1,3 +1,6 @@
+import { CityRoomSync, type CityRoomWorld } from './realtime/cityRoomSync';
+import { cityRequest } from './cloud/cityWorkspace';
+import type { CityAction } from './city/cityModel';
 import { Step18LetterColoring } from './components/steps/Step18LetterColoring';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, BookOpen, Check, Edit3, Library, Loader2, LogOut, MousePointer2, Play, Volume2, VolumeX } from 'lucide-react';
@@ -218,8 +221,26 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
   const [desertReturnScreen, setDesertReturnScreen] = useState<Screen>('student');
   const [desertLoading, setDesertLoading] = useState(false);
   const [cityReturnScreen, setCityReturnScreen] = useState<Screen>('student');
-  const openCity = () => { setCityReturnScreen(screen); setShowCompletion(false); setScreen('city'); };
+  const [cityWorld, setCityWorld] = useState<CityRoomWorld | null>(null);
+  const [cityLoading, setCityLoading] = useState(false);
+  const citySyncRef = useRef<CityRoomSync | null>(null);
+  const cityOpenRef = useRef(false);
+  const openCity = async () => {
+    if (cityLoading) return;
+    setCityLoading(true);
+    try {
+      if (collaboration.roomId) await citySyncRef.current!.request('open');
+      else {
+        if (!activeStudent) throw new Error('Сначала выберите карточку ученика.');
+        const snapshot = await cityRequest(activeStudent.id, studentPortalToken);
+        setCityWorld({ studentId: activeStudent.id, snapshot });
+        setCityReturnScreen(screen); setShowCompletion(false); setScreen('city');
+      }
+    } catch (error) { showToast(error instanceof Error ? error.message : 'Не удалось открыть город.'); }
+    finally { setCityLoading(false); }
+  };
   const closeCity = () => {
+    if (collaboration.roomId) { void citySyncRef.current!.request('close').catch(error => showToast(error.message)); return; }
     setScreen(cityReturnScreen);
     if (activeStudent) void loadStudentDesert(activeStudent.id, studentPortalToken).then(result => setDesertSnapshot({ studentId: activeStudent.id, ...result })).catch(() => setDesertSnapshot(null));
   };
@@ -325,6 +346,7 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       if (isUp) control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY, button: interaction.button }));
     },
     onGameState: update => {
+      if (update.game === 'city-room') { citySyncRef.current?.receive(update.state, update.role); return; }
       if (update.game === 'reading-cover' && update.role === 'teacher' && collaboration.role === 'student') {
         const next = update.state as ReadingCoverRect | null;
         if (next === null || (next && Number.isFinite(next.x) && Number.isFinite(next.y) && Number.isFinite(next.width) && Number.isFinite(next.height) && next.x >= 0 && next.y >= 0 && next.width > 0 && next.height > 0 && next.x + next.width <= 1.001 && next.y + next.height <= 1.001)) {
@@ -395,6 +417,30 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       setSharedGameStates(previous => ({ ...previous, [`${update.step}:${update.game}`]: update.state }));
     },
   });
+
+  const cityOptions = {
+    role: collaboration.role,
+    send: (message: unknown) => collaboration.publishGameState(-3, 'city-room', message),
+    read: async (action?: CityAction): Promise<CityRoomWorld> => {
+      if (!activeStudent) throw new Error('Сначала выберите карточку ученика.');
+      return { studentId: activeStudent.id, snapshot: await cityRequest(activeStudent.id, studentPortalToken, action) };
+    },
+    onState: (open: boolean, world: CityRoomWorld | null) => {
+      setCityWorld(world);
+      if (open && world) { cityOpenRef.current = true; setShowCompletion(false); setScreen('city'); }
+      else if (cityOpenRef.current) { cityOpenRef.current = false; setShowCompletion(false); setScreen('play'); }
+    },
+  };
+  if (!citySyncRef.current) citySyncRef.current = new CityRoomSync(cityOptions);
+  citySyncRef.current.options = cityOptions;
+  useEffect(() => {
+    if (!collaboration.roomId) return;
+    // Presence changes and a heartbeat restore the world after reconnection.
+    citySyncRef.current?.broadcast();
+    const timer = window.setInterval(() => citySyncRef.current?.broadcast(), 3000);
+    return () => window.clearInterval(timer);
+  }, [collaboration.roomId, collaboration.status, collaboration.members.length]);
+  useEffect(() => () => citySyncRef.current?.dispose(), [collaboration.roomId]);
 
   publishBoardRef.current = () => {
     if (collaboration.role !== 'teacher' || !collaboration.roomId) return;
@@ -1151,9 +1197,9 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
       <main className={`w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} flex-1 flex flex-col items-center justify-center`}>
         {screen === 'play' && !studentPortalToken && (!roomSession || roomSession.role === 'teacher') && <ClassroomPanel configured={collaboration.configured} roomId={collaboration.roomId} roomLink={roomLink} expiresAt={roomSession?.expiresAt} role={collaboration.role} status={collaboration.status} statusMessage={collaboration.statusMessage} members={collaboration.members} lastAction={collaboration.lastAction} onCreate={createClassroom} onJoin={collaboration.join} onLeave={leaveClassroom} />}
         {screen === 'student-select' && <StudentSelection students={students} onSelect={handleSelectStudent} onCreate={handleCreateStudent} />}
-        {screen === 'student-portal' && activeStudent && <StudentPortalDashboard onOpenCity={openCity} student={activeStudent} availablePoints={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onStart={item => handleOpenLesson(item, 'play')} />}
+        {screen === 'student-portal' && activeStudent && <StudentPortalDashboard onOpenCity={() => void openCity()} student={activeStudent} availablePoints={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onStart={item => handleOpenLesson(item, 'play')} />}
         {screen === 'library' && <TeacherWorkspace lessons={lessons} games={games} onNewLesson={handleNewLesson} onUseGameInLesson={handleUseGameInLesson} onOpenLesson={handleOpenLesson} onDeleteLesson={handleDeleteLesson} getLessonStatus={getLessonStatus} getLessonCompletedAt={getLessonCompletedAt} onLessonStatusChange={handleLessonStatusChange} onCreateGame={handleCreateGame} onOpenStudent={() => setScreen('student')} studentName={studentName} onSwitchStudent={() => setScreen('student-select')} />}
-        {screen === 'student' && activeStudent && <StudentProfile studentId={activeStudent.id} name={studentName} attempts={studentAttempts} lessons={lessons} games={games} learningProgress={activeStudent.learningProgress} teacherNotes={activeStudent.teacherNotes || ''} parentReports={activeStudent.parentReports || []} saveState={cloudSaveState} onNameChange={handleStudentName} onLearningProgressChange={learningProgress => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, learningProgress } : student))} onTeacherNotesChange={teacherNotes => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, teacherNotes } : student))} onParentReportsChange={parentReports => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, parentReports } : student))} onBack={() => setScreen('library')} onCreatePortalLink={createStudentPortalLink} character={activeStudent.character} onCharacterChange={character => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, character } : student))} desertBalance={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onAwardPoints={awardStudentPoints} onOpenCity={openCity} onOpenDesert={() => void openDesert()} />}
+        {screen === 'student' && activeStudent && <StudentProfile studentId={activeStudent.id} name={studentName} attempts={studentAttempts} lessons={lessons} games={games} learningProgress={activeStudent.learningProgress} teacherNotes={activeStudent.teacherNotes || ''} parentReports={activeStudent.parentReports || []} saveState={cloudSaveState} onNameChange={handleStudentName} onLearningProgressChange={learningProgress => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, learningProgress } : student))} onTeacherNotesChange={teacherNotes => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, teacherNotes } : student))} onParentReportsChange={parentReports => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, parentReports } : student))} onBack={() => setScreen('library')} onCreatePortalLink={createStudentPortalLink} character={activeStudent.character} onCharacterChange={character => persistStudents(students.map(student => student.id === activeStudent.id ? { ...student, character } : student))} desertBalance={desertSnapshot?.studentId === activeStudent.id ? desertBalance(desertSnapshot.earned, desertSnapshot.desert) : null} onAwardPoints={awardStudentPoints} onOpenCity={() => void openCity()} onOpenDesert={() => void openDesert()} />}
         {screen === 'builder' && <LessonBuilder key={lesson.id} initialLesson={lesson} games={games} student={activeStudent} isEditing={builderEditing} onBack={() => setScreen('library')} onSave={handleSaveBuiltLesson} onPreview={handlePreviewBuiltLesson} />}
         {screen === 'edit' && <LessonEditor lesson={lesson} onSave={handleSaveLesson} onClose={() => setScreen('play')} activeStepTab={editorStartTab} />}
         {(screen === 'play' || screen === 'preview') && <div ref={lessonSurfaceRef} data-lesson-paused={boardOpen || undefined} className={`w-full ${currentGame?.stepKey === 'step18' ? 'max-w-[1100px]' : 'max-w-[650px]'} bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-pink-200 p-4 md:p-7 relative text-center`}>
@@ -1195,13 +1241,13 @@ function WorkspaceApp({ cloud, studentPortalToken = '', initialRoomSession }: { 
         </div>}
       </main>
 
-      {showCompletion && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-sm rounded-3xl border-4 border-pink-200 bg-white p-7 text-center shadow-2xl"><div className="text-5xl">🏆</div><h2 className="mt-3 text-2xl font-black text-pink-600">Урок завершён!</h2><p className="mt-2 text-sm font-semibold text-slate-600">{displayStudentName} заработал(а) <strong className="text-amber-600">{score} баллов</strong>.</p><button disabled={desertLoading} onClick={() => void openDesert()} className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{desertLoading ? 'Открываем…' : '🌍 Перейти в пустыню'}</button><button onClick={() => { setShowCompletion(false); void collaboration.leave(); setScreen(studentPortalToken ? 'student-portal' : 'library'); }} className="mt-2 w-full rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-black text-slate-600">Завершить и выйти</button></div></div>}
+      {showCompletion && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-sm rounded-3xl border-4 border-pink-200 bg-white p-7 text-center shadow-2xl"><div className="text-5xl">🏆</div><h2 className="mt-3 text-2xl font-black text-pink-600">Урок завершён!</h2><p className="mt-2 text-sm font-semibold text-slate-600">{displayStudentName} заработал(а) <strong className="text-amber-600">{score} баллов</strong>.</p><button disabled={cityLoading} onClick={() => void openCity()} className="mt-5 w-full rounded-xl bg-amber-500 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{cityLoading ? 'Открываем…' : '🏡 Перейти в город'}</button><button disabled={desertLoading} onClick={() => void openDesert()} className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{desertLoading ? 'Открываем…' : '🌍 Перейти в пустыню'}</button><button onClick={() => { setShowCompletion(false); void collaboration.leave(); setScreen(studentPortalToken ? 'student-portal' : 'library'); }} className="mt-2 w-full rounded-xl bg-slate-100 px-4 py-2.5 text-xs font-black text-slate-600">Завершить и выйти</button></div></div>}
       {screen === 'play' && !studentPortalToken && roomSession?.role !== 'student' && <aside aria-label="Инструменты урока" className="fixed right-1 top-1/2 z-40 flex -translate-y-1/2 flex-col gap-2 rounded-2xl border border-violet-200 bg-white/95 p-1.5 shadow-lg">
         <button type="button" aria-label="Открыть доску" title="Открыть доску" onClick={() => toggleBoard(true)} className="grid h-10 w-10 place-items-center rounded-xl bg-violet-100 text-lg text-violet-800">▦</button>
         <button type="button" aria-label={readingCover ? 'Убрать шторку' : 'Добавить шторку'} title={readingCover ? 'Убрать шторку' : 'Прикрыть слова'} aria-pressed={Boolean(readingCover)} onClick={() => changeReadingCover(readingCover ? null : { x: 0.2, y: 0.35, width: 0.5, height: 0.13 })} className={`grid h-10 w-10 place-items-center rounded-xl text-xl ${readingCover ? 'bg-violet-600 text-white' : 'bg-violet-100 text-violet-800'}`}>▰</button>
       </aside>}
       {screen === 'play' && boardOpen && <TeacherWhiteboard items={boardItems} onChange={changeBoard} remotePointer={boardRemotePointer} onPointerChange={point => collaboration.publishGameState(-2, 'whiteboard-pointer', point)} onClose={roomSession?.role === 'student' ? undefined : () => toggleBoard(false)} />}
-      {screen === 'city' && activeStudent && <CityGame key={activeStudent.id} studentId={activeStudent.id} studentName={activeStudent.name} token={studentPortalToken} onClose={closeCity} />}
+      {screen === 'city' && cityWorld && <CityGame key={cityWorld.studentId} studentId={cityWorld.studentId} studentName={displayStudentName} token={studentPortalToken} sharedWorld={collaboration.roomId ? cityWorld.snapshot : undefined} requestWorld={collaboration.roomId ? async action => (await citySyncRef.current!.request(action ? 'action' : 'read', action)).snapshot : undefined} onClose={closeCity} />}
       {screen === 'desert' && desertSnapshot && <DesertGame studentName={displayStudentName} earned={desertSnapshot.earned} desert={desertSnapshot.desert} character={activeStudent?.character || roomCharacter} onAction={performDesertAction} onRefresh={collaboration.role === 'student' && !studentPortalToken ? undefined : refreshDesertWorld} onClose={closeDesert} />}
 
       {(screen === 'play' || cloud.session) && <footer className={`mt-4 flex w-full ${wide ? 'max-w-6xl' : 'max-w-2xl'} flex-wrap items-center justify-between gap-3 rounded-2xl border border-pink-100 bg-white/75 px-4 py-3 text-xs font-semibold text-slate-500 shadow-sm`}>
