@@ -43,6 +43,6 @@ export function ReadingCover({ rect, surfaceRef, editable, onChange }: Props) {
   return <div data-reading-cover="true" aria-label="Шторка для закрытия текста" onPointerDown={event => begin(event, 'move')} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
     style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%`, touchAction: editable ? 'none' : 'auto' }}
     className={`absolute z-40 rounded-lg border-2 border-slate-400 bg-slate-200 shadow-lg ${editable ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}>
-    {editable && <><span className="pointer-events-none absolute left-2 top-1 text-[10px] font-black text-slate-600">Шторка</span><div aria-label="Изменить размер шторки" onPointerDown={event => begin(event, 'resize')} onPointerMove={move} onPointerUp={end} onPointerCancel={end} className="absolute bottom-0 right-0 flex h-8 w-8 cursor-nwse-resize touch-none items-end justify-end rounded-tl-xl bg-slate-400/70 pb-1 pr-1 text-sm font-black text-white">◢</div></>}
+    {editable && <div aria-label="Изменить размер шторки" onPointerDown={event => begin(event, 'resize')} onPointerMove={move} onPointerUp={end} onPointerCancel={end} className="absolute bottom-0 right-0 flex h-8 w-8 cursor-nwse-resize touch-none items-end justify-end rounded-tl-xl bg-slate-400/70 pb-1 pr-1 text-sm font-black text-white">◢</div>}
   </div>;
 }

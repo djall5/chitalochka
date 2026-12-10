@@ -16,7 +16,7 @@ export function Step13ReadAndColor({ config, onPrev, onNext, onCorrectAnswer }: 
   const [checked, setChecked] = useState(false);
   const [loadError, setLoadError] = useState('');
   const sentences = config.sentences.filter(sentence => sentence.trim());
-  const activeRegions = config.regions.filter(region => region.enabled);
+  const activeRegions = config.regions.filter(region => region.enabled && !!region.targetColor);
   const incorrect = checked ? activeRegions.filter(region => colors[region.id] !== region.targetColor) : [];
 
   useEffect(() => {
@@ -25,7 +25,7 @@ export function Step13ReadAndColor({ config, onPrev, onNext, onCorrectAnswer }: 
     void Promise.all([imageFromDataUrl(config.imageDataUrl), decodeRegionMap(config.regionMapDataUrl, config.imageWidth, config.imageHeight)]).then(([image, labels]) => {
       if (cancelled) return;
       labelsRef.current = labels;
-      if (canvasRef.current) drawColoring(canvasRef.current, image, labels, colors, config.imageWidth, config.imageHeight, checked ? config.regions.filter(region => region.enabled && colors[region.id] !== region.targetColor).map(region => region.id) : []);
+      if (canvasRef.current) drawColoring(canvasRef.current, image, labels, colors, config.imageWidth, config.imageHeight, checked ? config.regions.filter(region => region.enabled && region.targetColor && colors[region.id] !== region.targetColor).map(region => region.id) : []);
       setLoadError('');
     }).catch(() => { if (!cancelled) setLoadError('Не удалось открыть раскраску.'); });
     return () => { cancelled = true; };
@@ -36,13 +36,13 @@ export function Step13ReadAndColor({ config, onPrev, onNext, onCorrectAnswer }: 
     for (const region of activeRegions) if (region.targetColor && colors[region.id] === region.targetColor) onCorrectAnswer(`read-color-${region.id}`);
   };
 
-  if (!config.imageDataUrl || !config.regionMapDataUrl || !activeRegions.length) return <div className="w-full rounded-2xl bg-amber-50 p-6 text-sm font-bold text-amber-800">Учитель ещё не подготовил раскраску для этой игры.<div className="mt-4 flex justify-between"><button onClick={onPrev}>Назад</button><button onClick={onNext}>Дальше</button></div></div>;
+  if (!config.imageDataUrl || !config.regionMapDataUrl || !config.regions.length) return <div className="w-full rounded-2xl bg-amber-50 p-6 text-sm font-bold text-amber-800">Учитель ещё не подготовил раскраску для этой игры.<div className="mt-4 flex justify-between"><button onClick={onPrev}>Назад</button><button onClick={onNext}>Дальше</button></div></div>;
 
   return <div className="mx-auto w-full max-w-3xl text-center">
     <h2 className="text-xl font-black text-pink-600 md:text-2xl">{config.title}</h2>
     <p className="mt-1 text-sm font-semibold text-slate-600">{config.instruction}</p>
     <div className="mt-4 rounded-2xl border-2 border-pink-200 bg-white p-2 shadow-sm">
-      <canvas ref={canvasRef} onClick={event => { const labels = labelsRef.current; if (!labels) return; const id = regionAtEvent(event, labels, config.imageWidth, config.imageHeight); if (!config.regions.some(region => region.id === id && region.enabled)) return; setColors(previous => ({ ...previous, [id]: selectedColor })); setChecked(false); }} className="mx-auto block h-auto max-h-[420px] w-auto max-w-full cursor-crosshair rounded-xl object-contain" style={{ aspectRatio: `${config.imageWidth} / ${config.imageHeight}` }} aria-label="Раскраска: нажмите область, чтобы закрасить выбранным цветом" />
+      <canvas ref={canvasRef} onClick={event => { const labels = labelsRef.current; if (!labels) return; const id = regionAtEvent(event, labels, config.imageWidth, config.imageHeight); if (!config.regions.some(region => region.id === id)) return; setColors(previous => ({ ...previous, [id]: selectedColor })); setChecked(false); }} className="mx-auto block h-auto max-h-[420px] w-auto max-w-full cursor-crosshair rounded-xl object-contain" style={{ aspectRatio: `${config.imageWidth} / ${config.imageHeight}` }} aria-label="Раскраска: нажмите область, чтобы закрасить выбранным цветом" />
     </div>
     {loadError && <p className="mt-2 text-xs font-bold text-rose-600">{loadError}</p>}
     <div className="mt-4 rounded-2xl bg-violet-50 p-4 text-left">

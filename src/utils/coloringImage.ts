@@ -17,6 +17,7 @@ function canvasOf(width: number, height: number) {
 
 export async function imageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
   const image = new Image();
+  if (/^https?:/i.test(dataUrl)) image.crossOrigin = 'anonymous';
   image.src = dataUrl;
   await image.decode();
   return image;
